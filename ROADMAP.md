@@ -1088,6 +1088,35 @@ buttons - which is the wrong trade to make immediately before UCD-37.
   running, and the caption tracks a theme change. Both verified on Windows 11
   against Dark+ (`#3C3C3C`) and Light+ (`#DDDDDD`).
 
+### UCD-53: text that is not fringed, and is as sharp as an unhinted renderer gets
+**Status:** done (this branch) · **Size:** S
+
+Two faults, reported as one.
+
+The **colour fringing** was subpixel (LCD) anti-aliasing, on by default because
+nothing here had ever chosen otherwise. Correct on pc64, which owns its panel;
+a guess on a desktop, where the display may be rotated, pentile, a projector or
+an RDP session, and a wrong guess paints orange down one side of every stem and
+blue down the other. 22.7% of pixels in a text region had a channel spread over
+12. The hosted build now picks greyscale in `boot_app()`, and
+`editor.fontAntialiasing` (`auto` | `grayscale` | `subpixel`) overrides it.
+`auto` is a real value meaning "leave the platform's choice alone", which is
+what stops this taking subpixel AA away from the OS when the core is vendored
+back into it.
+
+The **softness** was separate, and greyscale barely touched it. stb_truetype
+does not hint, so a stem straddles two pixels at half coverage instead of
+filling one. A smootherstep contrast curve on cached coverage, applied once at
+rasterisation and before the subpixel filter, takes the smeared share from 7.3%
+to 4.9%. That is an upstream change (`pc64/pc64_font.c`), gated at
+`87 PASS, 0 FAIL, 7 SKIP`.
+
+**Not a hinted renderer, and not becoming one.** Sharper than it was; not
+ClearType. Hinting is not a thing to grow inside that font module.
+
+- **Done when:** chromatic pixels in a text region are 0.0%, and the smeared
+  share measurably drops. Both verified on Windows 11 at 13px.
+
 ### UCD-32: macOS app bundle, notarization and hardened runtime
 **Status:** partly done (UB2 builds; see `build-mac.sh`) · **Size:** M
 
@@ -1119,14 +1148,68 @@ Signature verification is not optional.
 
 Opt-in, with the privacy story written down before the code is written.
 
-### UCD-37: accessibility
-**Status:** open · **Size:** L
+### UCD-37: accessibility — **split, see UCD-37a..d**
+**Status:** split (2026-08-23) · **Size:** L
 
 Screen-reader output, full keyboard reachability, high-contrast themes and
 respect for the OS reduced-motion setting. Because everything is drawn into a
 framebuffer, there is no accessibility tree for free: one has to be published
 per platform. This is a legal requirement for public-sector sales, and it is
 large, so it needs starting well before it is urgent.
+
+**It is four tasks, not one**, and the surveying that established this is worth
+recording rather than repeating:
+
+- The focus model is real but narrow: `UC.focus` is one of three parts
+  (`UC_F_EDITOR`, `UC_F_SIDEBAR`, `UC_F_PANEL`), and almost every command that
+  touches it just forces focus back to the editor. There is **no
+  `workbench.action.focusNextPart`** - VS Code's F6, the single affordance a
+  keyboard-only user reaches for first - and the activity bar and status bar
+  cannot be reached from the keyboard at all.
+- Exactly **one** high-contrast theme exists (`High Contrast`, VS Code's HC
+  Black), there is no HC Light, and nothing reads the OS's high-contrast
+  setting.
+- `unoui_anim` drives real animation with **no switch to turn it off**.
+- There is **nothing whatsoever** for a screen reader, on any platform.
+
+The order below is deliberate: an announcement a user cannot navigate to is
+worth nothing, so reachability comes before the screen reader that would
+describe it.
+
+### UCD-37a: keyboard reachability, and a focus model worth announcing
+**Status:** claimed (2026-08-23) · **Size:** M
+
+`focusNextPart`/`focusPreviousPart` on F6/Shift+F6, the activity bar and status
+bar as focusable parts, and a visible focus ring on whatever holds focus. Every
+part reachable, in a defined order, without a mouse - and a single place that
+can answer "what has focus and what is it called", which UCD-37b needs.
+
+- **Done when:** F6 walks every part in order and back, each showing focus, and
+  the headless `--keys` harness can drive a full circuit.
+
+### UCD-37b: the announcement seam, and Windows screen-reader output
+**Status:** open · **Size:** L · **Depends:** UCD-37a
+
+A host seam the core pushes announcements into, and a UI Automation provider on
+the HWND that raises them as notification events, which is what Narrator and
+NVDA actually read. A full UIA text pattern over the document is NOT in scope
+here; getting focus changes, diagnostics, notifications and quick-pick items
+spoken is.
+
+### UCD-37c: high-contrast themes, OS detection, and reduced motion
+**Status:** open · **Size:** M
+
+An HC Light theme beside the existing HC Black; `SPI_GETHIGHCONTRAST` and its
+mac and Linux equivalents selecting one automatically on first run; and
+`SPI_GETCLIENTAREAANIMATION` / `accessibilityDisplayShouldReduceMotion` /
+`gtk-enable-animations` gating `unoui_anim`. The animation gate is upstream.
+
+### UCD-37d: macOS NSAccessibility and Linux AT-SPI
+**Status:** open · **Size:** L · **Depends:** UCD-37b
+
+The other two platforms' backends behind the same seam. Separated because each
+is a different object model and neither shares code with UIA, so bundling all
+three guarantees the third is done badly.
 
 ---
 
