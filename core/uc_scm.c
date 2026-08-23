@@ -6,9 +6,6 @@
 #include "uc_scm.h"
 #include "uc_proc.h"
 
-#include <stdlib.h>
-#include <string.h>
-
 /* ---- what is known about each file ---------------------------------------- */
 
 enum { F_NEW = 0, F_ASKING, F_READY };
@@ -290,7 +287,9 @@ static ScmFile *file_ready(UcDoc *d)
 
     file_drop_diff(f);
     if (nl <= 0) return 0;
-    f->flag = (unsigned char *)calloc((unsigned long)nl, 1);
+    /* Not zeroed here: uc_diff_lines clears the capacity it is given before it
+     * writes anything, and on failure the array is freed unread. */
+    f->flag = (unsigned char *)malloc((unsigned long)nl);
     if (!f->flag) return 0;
     f->nflag = nl;
     /* The counts are not kept: nothing reads them yet, and the SCM panel

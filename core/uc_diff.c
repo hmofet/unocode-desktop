@@ -1,10 +1,15 @@
 /* ===========================================================================
  * uc_diff.c - Myers' line diff, in linear space.  See uc_diff.h for why.
  * ======================================================================== */
+/* unocode.h, and NOT <string.h> / <stdlib.h>, which is the rule every other
+ * file in core/ follows: the core declares the handful of libc entry points it
+ * uses itself, as `unsigned long`.  On this build host that is the same type
+ * as size_t and either spelling compiles, which is exactly why getting it
+ * wrong is invisible here - pc64 is built with mingw, where `unsigned long` is
+ * 32 bits and size_t is 64, so its own freestanding string.h and unocode.h
+ * declare conflicting prototypes and nothing compiles at all. */
+#include "unocode.h"
 #include "uc_diff.h"
-
-#include <stdlib.h>
-#include <string.h>
 
 /* ---- line tables ----------------------------------------------------------
  *
@@ -263,8 +268,13 @@ int uc_diff_lines(const char *a, int alen, const char *b, int blen,
     c.a = a; c.b = b;
     c.la  = (DiffLine *)malloc((unsigned long)na * sizeof(DiffLine));
     c.lb  = (DiffLine *)malloc((unsigned long)nb * sizeof(DiffLine));
-    c.del = (unsigned char *)calloc((unsigned long)na, 1);
-    c.ins = (unsigned char *)calloc((unsigned long)nb, 1);
+    /* malloc + memset rather than calloc: the core declares malloc, realloc
+     * and free and no more, so calloc is a libc entry point pc64 has never
+     * had to provide and this is not the file to start asking for one in. */
+    c.del = (unsigned char *)malloc((unsigned long)na);
+    c.ins = (unsigned char *)malloc((unsigned long)nb);
+    if (c.del) memset(c.del, 0, (unsigned long)na);
+    if (c.ins) memset(c.ins, 0, (unsigned long)nb);
     /* Room for every diagonal the top-level call can reach, indexed from the
      * middle.  Every recursive call is smaller, so this is sized once. */
     vneed = 2 * ((na + nb + 1) / 2 + 3) + 3;

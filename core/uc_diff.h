@@ -10,6 +10,14 @@
  * is easy to write plausibly and hard to write correctly, so the half that
  * can be tested cheaply is kept testable.
  *
+ * It still takes unocode.h in the .c, for memcpy and malloc.  Reaching for
+ * <string.h> instead is what every other file in core/ avoids and for a reason
+ * that only shows up two repositories away: the core declares its own libc
+ * prototypes with `unsigned long`, pc64 is built with mingw where that is 32
+ * bits against a 64-bit size_t, and the two declarations then conflict so
+ * hard that nothing in the module compiles.  On this build host they are the
+ * same type and either spelling is silently fine.
+ *
  * THE ALGORITHM IS MYERS, IN ITS LINEAR-SPACE FORM.  The greedy variant of
  * O(ND) has to keep every V array it computed in order to walk the path back,
  * which is O(D^2) integers - a twenty-thousand-line file rewritten end to end
