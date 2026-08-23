@@ -16,6 +16,7 @@
  * volume with 8.3 names cannot hold enough entries for the difference to show.
  * ======================================================================== */
 #include "unocode.h"
+#include "uc_scm.h"
 
 /* ---- problems --------------------------------------------------------------- */
 #define PROB_MAX 128
@@ -974,30 +975,127 @@ static void sidebar_search(UcRect r)
     }
 }
 
+/* ---- source control (UCD-31) -----------------------------------------------
+ *
+ * Two sections, because git has two: what is STAGED and what is merely
+ * changed. A file can be in both at once - staged edits with newer unstaged
+ * ones on top - and it gets a row in each, which is what `git status` means
+ * and what makes "stage" and "unstage" separate acts rather than a toggle.
+ *
+ * The button on each row is the ACTION, not the state: a row under Changes
+ * offers to stage it, a row under Staged Changes offers to take it back.
+ */
+static int g_scmscroll, g_scmsel = -1;
+
+typedef struct { short idx; unsigned char staged; } ScmRow;
+#define SCM_ROWS 512
+static ScmRow g_scmrow[SCM_ROWS];
+static int    g_nscmrow;
+
+/* One flat list of rows, so the hit test and the painter agree by
+ * construction rather than by both being written the same way twice. */
+static void scm_rows(void)
+{
+    int i;
+    g_nscmrow = 0;
+    for (i = 0; i < uc_scm_changes() && g_nscmrow < SCM_ROWS; i++) {
+        const UcScmEntry *e = uc_scm_change(i);
+        if (e && e->x != ' ' && e->x != '?') {
+            g_scmrow[g_nscmrow].idx = (short)i;
+            g_scmrow[g_nscmrow].staged = 1;
+            g_nscmrow++;
+        }
+    }
+    for (i = 0; i < uc_scm_changes() && g_nscmrow < SCM_ROWS; i++) {
+        const UcScmEntry *e = uc_scm_change(i);
+        if (e && (e->y != ' ' || e->x == '?')) {
+            g_scmrow[g_nscmrow].idx = (short)i;
+            g_scmrow[g_nscmrow].staged = 0;
+            g_nscmrow++;
+        }
+    }
+}
+
+/* The last path component, which is what a narrow panel has room for. */
+static const char *leaf_of(const char *p)
+{
+    const char *s = p;
+    for (; *p; p++) if (*p == '/' || *p == '\\') s = p + 1;
+    return s;
+}
+
+/* Asked for once when the panel comes into view, and again after anything
+ * that changes the repository.  Not on a timer: until file watching lands
+ * (UCD-41) there is nothing to notice a change made outside the editor, and a
+ * poll that spawns two git children a second to find that out almost never is
+ * a worse trade than a Refresh command. */
+static int g_scm_shown;
+
 static void sidebar_scm(UcRect r)
 {
-    int i, rh = row_h(), y = r.y + 4, n = 0;
-    uc_ui_text(r.x + 8, y, "LOCAL CHANGES", uc_col(UC_C_SIDEBAR_TITLE));
-    y += rh + 2;
-    for (i = 0; i < uc_doc_count(); i++) {
-        UcDoc *d = uc_doc_at(i);
-        char t[24];
-        if (!d->dirty) continue;
-        uc_doc_title(d, t, sizeof t);
-        uc_ui_text(r.x + 14, y, t, uc_col(UC_C_GIT_MODIFIED));
-        uc_ui_text(r.x + r.w - 20, y, "M", uc_col(UC_C_GIT_MODIFIED));
-        y += rh;
-        n++;
-    }
-    if (!n) {
-        uc_ui_text(r.x + 10, y, "No unsaved changes.", uc_col(UC_C_BREADCRUMB_FG));
+    int rh = row_h(), y = r.y + 4, i, shown = 0, was_staged = -1;
+    fb_px dim = uc_col(UC_C_BREADCRUMB_FG);
+
+    if (!g_scm_shown) { g_scm_shown = 1; uc_scm_status_refresh(); }
+
+    if (!uc_scm_repo()) {
+        uc_ui_text(r.x + 8, y, "SOURCE CONTROL", uc_col(UC_C_SIDEBAR_TITLE));
         y += rh + 6;
-        uc_ui_text(r.x + 10, y, "UnoCode tracks local edits", uc_col(UC_C_BREADCRUMB_FG));
+        uc_ui_text(r.x + 10, y, "No git repository here.", dim);
+        y += rh + 6;
+        uc_ui_text(r.x + 10, y, "The gutter still marks what", dim);
         y += rh;
-        uc_ui_text(r.x + 10, y, "against the file as opened;", uc_col(UC_C_BREADCRUMB_FG));
+        uc_ui_text(r.x + 10, y, "changed since the file was", dim);
         y += rh;
-        uc_ui_text(r.x + 10, y, "there is no repository here.", uc_col(UC_C_BREADCRUMB_FG));
+        uc_ui_text(r.x + 10, y, "opened or last saved.", dim);
+        return;
     }
+
+    uc_ui_text(r.x + 8, y, uc_scm_branch_name(), uc_col(UC_C_SIDEBAR_TITLE));
+    if (uc_scm_busy()) uc_ui_text(r.x + r.w - 60, y, "working", dim);
+    y += rh + 4;
+
+    scm_rows();
+    if (!g_nscmrow) {
+        uc_ui_text(r.x + 10, y, "No changes.", dim);
+        return;
+    }
+    for (i = g_scmscroll; i < g_nscmrow && y + rh <= r.y + r.h; i++) {
+        const UcScmEntry *e = uc_scm_change(g_scmrow[i].idx);
+        int staged = g_scmrow[i].staged;
+        char letter[2];
+        if (!e) continue;
+        if (staged != was_staged) {
+            uc_ui_text(r.x + 8, y, staged ? "STAGED CHANGES" : "CHANGES",
+                       uc_col(UC_C_SIDEBAR_TITLE));
+            y += rh;
+            was_staged = staged;
+            if (y + rh > r.y + r.h) break;
+        }
+        if (i == g_scmsel)
+            fb_fill_rect(r.x, y, r.w, rh, uc_col(UC_C_LIST_SEL_BG));
+        letter[0] = staged ? e->x : (e->x == '?' ? '?' : e->y);
+        letter[1] = 0;
+        uc_ui_text_fit(r.x + 16, y, leaf_of(e->path), r.w - 62,
+                       letter[0] == 'D' ? uc_col(UC_C_GIT_DELETED) :
+                       letter[0] == '?' || letter[0] == 'A'
+                           ? uc_col(UC_C_GIT_ADDED)
+                           : uc_col(UC_C_GIT_MODIFIED));
+        uc_ui_text(r.x + r.w - 34, y, staged ? "-" : "+", dim);
+        uc_ui_text(r.x + r.w - 18, y, letter, dim);
+        y += rh;
+        shown++;
+    }
+    (void)shown;
+}
+
+/* The row the panel is pointing at, for the commands. */
+int uc_scm_sel_row(int *staged)
+{
+    scm_rows();
+    if (g_scmsel < 0 || g_scmsel >= g_nscmrow) return -1;
+    if (staged) *staged = g_scmrow[g_scmsel].staged;
+    return g_scmrow[g_scmsel].idx;
 }
 
 static void sidebar_run(UcRect r)
@@ -1098,6 +1196,7 @@ void uc_sidebar_draw(UcRect r)
     uc_ui_text(r.x + 10, r.y + 6, view_title(UC.view), uc_col(UC_C_SIDEBAR_TITLE));
     body = (UcRect){ r.x, r.y + th, r.w - 1, r.h - th };
     fb_set_clip(body.x, body.y, body.w, body.h);
+    if (UC.view != UC_VIEW_SCM) g_scm_shown = 0;
     switch (UC.view) {
     case UC_VIEW_EXPLORER:   sidebar_explorer(body); break;
     case UC_VIEW_SEARCH:     sidebar_search(body); break;
@@ -1138,6 +1237,10 @@ int uc_sidebar_event(UcRect r, const unoui_event *e)
         } else if (UC.view == UC_VIEW_SEARCH) {
             g_hitscroll += e->wheel * 3;
             if (g_hitscroll < 0) g_hitscroll = 0;
+        } else if (UC.view == UC_VIEW_SCM) {
+            g_scmscroll += e->wheel * 3;
+            if (g_scmscroll < 0) g_scmscroll = 0;
+            if (g_scmscroll > g_nscmrow - 1) g_scmscroll = g_nscmrow > 0 ? g_nscmrow - 1 : 0;
         } else if (UC.view == UC_VIEW_ASSIST)
             return uc_ai_event(r, e);
         return 1;
@@ -1166,6 +1269,28 @@ int uc_sidebar_event(UcRect r, const unoui_event *e)
     if (UC.view == UC_VIEW_EXTENSIONS) {
         int k = (e->y - (r.y + th + 4)) / (rh * 2 + 4);
         if (k >= 0 && k < uc_ext_count()) g_extsel = k;
+        return 1;
+    }
+    if (UC.view == UC_VIEW_SCM) {
+        /* The painter inserts a section heading before the first row of each
+         * section, so the row a y lands on is counted the same way rather
+         * than divided out - two places computing one layout is how a click
+         * ends up one row off. */
+        int y = r.y + th + 4 + row_h() + 4, i, was = -1;
+        scm_rows();
+        for (i = g_scmscroll; i < g_nscmrow; i++) {
+            if (g_scmrow[i].staged != was) { was = g_scmrow[i].staged; y += rh; }
+            if (e->y >= y && e->y < y + rh) {
+                g_scmsel = i;
+                /* the action column, at the right edge */
+                if (e->x >= r.x + r.w - 40) {
+                    if (g_scmrow[i].staged) uc_scm_unstage_file(g_scmrow[i].idx);
+                    else                    uc_scm_stage_file(g_scmrow[i].idx);
+                }
+                break;
+            }
+            y += rh;
+        }
         return 1;
     }
     return 1;
@@ -1584,6 +1709,16 @@ void uc_status_draw(UcRect r)
     fb_set_clip(r.x, r.y, right_edge > r.x ? right_edge - r.x : 0, r.h);
     uc_ui_text(x, ty, buf, fg);
     x += uc_ui_text_w(buf) + 16;
+
+    /* The branch (UCD-31), left of the problem counts and right of the folder,
+     * which is where VS Code puts it - and only when there IS one, since a
+     * blank slot where a branch goes reads as "no branch" rather than as "not
+     * a repository". */
+    if (uc_scm_repo() && uc_scm_branch_name()[0]) {
+        uc_scpy(buf, uc_scm_branch_name(), sizeof buf);
+        uc_ui_text(x, ty, buf, fg);
+        x += uc_ui_text_w(buf) + 16;
+    }
 
     /* The counts carry their SEVERITY's colour once they are non-zero (UCD-23).
      * A red 3 is read without being looked at; a "E 3" in the status bar's own

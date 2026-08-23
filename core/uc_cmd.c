@@ -1275,6 +1275,54 @@ static void c_scm_revert_hunk(void)
         uc_notify("That change could not be reverted", UC_SEV_WARN);
 }
 
+/* ---- the repository (UCD-31) ---------------------------------------------- */
+static void commit_done(const char *msg)
+{
+    /* Cancelling calls this with "" - the same code path hears every outcome,
+     * which is why an empty message must be a no-op and not an empty commit. */
+    if (!msg || !msg[0]) return;
+    uc_scm_commit(msg);
+}
+static void c_scm_commit(void)
+{
+    if (!uc_scm_repo()) { uc_notify("No git repository here", UC_SEV_WARN); return; }
+    uc_quick_input_c("Commit message", "", commit_done);
+}
+static void c_scm_stage(void)
+{
+    int staged = 0, i = uc_scm_sel_row(&staged);
+    if (i < 0) { uc_notify("Select a file in Source Control first", UC_SEV_INFO); return; }
+    uc_scm_stage_file(i);
+}
+static void c_scm_unstage(void)
+{
+    int staged = 0, i = uc_scm_sel_row(&staged);
+    if (i < 0) { uc_notify("Select a file in Source Control first", UC_SEV_INFO); return; }
+    uc_scm_unstage_file(i);
+}
+/* Saying so matters more here than elsewhere: a push that quietly does nothing
+ * is indistinguishable from a push that worked. */
+static void c_scm_push(void)
+{
+    if (!uc_scm_repo()) { uc_notify("No git repository here", UC_SEV_WARN); return; }
+    uc_notify("Pushing...", UC_SEV_INFO);
+    uc_scm_push();
+}
+static void c_scm_pull(void)
+{
+    if (!uc_scm_repo()) { uc_notify("No git repository here", UC_SEV_WARN); return; }
+    uc_notify("Pulling...", UC_SEV_INFO);
+    uc_scm_pull();
+}
+static void c_scm_status(void)
+{
+    UC.sidebar_visible = 1;
+    UC.view = UC_VIEW_SCM;
+    uc_scm_status_refresh();
+    uc_layout();
+    uc_repaint();
+}
+
 static void c_scm_refresh(void)
 {
     UcDoc *d = uc_doc_active();
@@ -1497,6 +1545,12 @@ void uc_cmd_init(void)
     reg("scm.previousChange", "SCM", "Previous Change", c_scm_prev_change);
     reg("scm.stageHunk", "SCM", "Stage Selected Change", c_scm_stage_hunk);
     reg("scm.revertHunk", "SCM", "Revert Selected Change", c_scm_revert_hunk);
+    reg("scm.showSourceControl", "SCM", "Show Source Control", c_scm_status);
+    reg("scm.stage", "SCM", "Stage File", c_scm_stage);
+    reg("scm.unstage", "SCM", "Unstage File", c_scm_unstage);
+    reg("scm.commit", "SCM", "Commit", c_scm_commit);
+    reg("scm.push", "SCM", "Push", c_scm_push);
+    reg("scm.pull", "SCM", "Pull", c_scm_pull);
 
     reg("workbench.action.selectTheme", "Preferences", "Color Theme", c_theme);
     reg("workbench.action.editor.changeLanguageMode", "Preferences", "Change Language Mode", c_langmode);

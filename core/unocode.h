@@ -710,6 +710,10 @@ int  uc_tabs_event(UcRect r, const unoui_event *e);
 void uc_tabs_group_draw(UcRect r, int g);
 int  uc_tabs_group_event(UcRect r, const unoui_event *e, int g);
 void uc_breadcrumb_draw(UcRect r);
+/* Which changed file the Source Control panel is pointing at, and whether the
+ * row was a staged one (UCD-31).  -1 when nothing is selected. */
+int  uc_scm_sel_row(int *staged);
+
 void uc_status_draw(UcRect r);
 int  uc_status_event(UcRect r, const unoui_event *e);
 void uc_panel_draw(UcRect r);

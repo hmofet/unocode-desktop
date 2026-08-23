@@ -114,7 +114,10 @@ static int file_index(ScmFile *f) { return (int)(f - g_f); }
  * concurrent gits is a worse citizen than one after another on a machine that
  * is also compiling something.
  */
-enum { J_BASE = 0, J_LS, J_HASH, J_UPDIDX };
+enum { J_BASE = 0, J_LS, J_HASH, J_UPDIDX,
+       /* the repository-wide half (UCD-31) */
+       J_TOPLEVEL, J_BRANCH, J_STATUS, J_ADD, J_LSTREE, J_RMIDX,
+       J_COMMIT, J_PUSH, J_PULL };
 
 static const char *job_cmd(int kind)
 {
@@ -123,10 +126,31 @@ static const char *job_cmd(int kind)
      * exit on its own, which is what job_ready() is for. */
     case J_BASE:   return "git cat-file --batch";
     /* --full-name so git computes the repository-root-relative path.  See
-     * job_ls(). */
+     * done_ls(). */
     case J_LS:     return "git ls-files -s --full-name .";
     case J_HASH:   return "git hash-object -w --stdin";
     case J_UPDIDX: return "git update-index -z --index-info";
+    case J_TOPLEVEL: return "git rev-parse --show-toplevel";
+    /* --show-current rather than `rev-parse --abbrev-ref HEAD`, which on a
+     * repository with no commit yet exits 128 with a fatal on stderr and the
+     * useless word "HEAD" on stdout. */
+    case J_BRANCH: return "git branch --show-current";
+    case J_STATUS: return "git status --porcelain -z -uall";
+    /* PATHS ON STDIN ARE RELATIVE TO THE WORKING DIRECTORY HERE - the exact
+     * opposite of --index-info on the same command, which resolves against the
+     * repository root, and both of them no-op silently when handed the other
+     * kind. Every repository-wide job below is therefore run from the
+     * repository ROOT, where the two conventions coincide and where the paths
+     * `git status` reports can be handed straight back. */
+    case J_ADD:    return "git update-index --add --remove -z --stdin";
+    case J_LSTREE: return "git ls-tree -r -z HEAD";
+    case J_RMIDX:  return "git update-index --force-remove -z --stdin";
+    case J_COMMIT: return "git commit -q -F -";
+    case J_PUSH:   return "git push";
+    /* --ff-only: a pull that can only fast-forward either works or stops. A
+     * merge started by a button, in an editor with no conflict resolution,
+     * would leave a repository half-merged and nothing here to finish it. */
+    case J_PULL:   return "git pull --ff-only";
     }
     return "git --version";
 }
@@ -330,6 +354,158 @@ static void done_hash(ScmFile *f)
     f->pendsha[i] = 0;
 }
 
+/* ---- the repository, as a whole (UCD-31) -----------------------------------
+ *
+ * One root, learned once and reused: every repository-wide command runs from
+ * it, because that is the only working directory where `git status`'s paths
+ * and `git update-index --stdin`'s paths mean the same thing.
+ */
+static char        g_root[UC_FULL_MAX];
+/* 0 not asked, 2 asking, 1 known, -1 not a repository.  Asked ONCE AT STARTUP
+ * rather than when the panel is first shown: the branch belongs in the status
+ * bar whether or not anyone has opened Source Control, and every command that
+ * acts on the repository - commit, push, pull - needs the root before it can
+ * run. Discovering it lazily made all four of those quietly do nothing until
+ * the panel had been visited once. */
+static int         g_root_state;
+static char        g_branch[80];
+static UcScmEntry  g_e[UC_SCM_ENTRIES];
+static int         g_ne;
+static char        g_msg[200];                /* the last thing git said     */
+static char        g_want[UC_FULL_MAX];       /* the path being unstaged     */
+static char       *g_commit_msg;
+static int         g_commit_len;
+
+/* Every open file's baseline is now stale, because the index moved.  Not
+ * uc_scm_invalidate(0): that empties the queue, and this is called from inside
+ * a job's completion, with the rest of a chain still to run. */
+static void baselines_stale(void)
+{
+    int i;
+    for (i = 0; i < UC_SCM_FILES; i++)
+        if (g_f[i].used) { g_f[i].state = F_NEW; g_f[i].diff_valid = 0; }
+    uc_repaint();
+}
+
+static void say(const char *what, int rc)
+{
+    int n;
+    uc_scpy(g_msg, what, (int)sizeof g_msg);
+    if (rc == 0) return;
+    n = (int)strlen(g_msg);
+    /* git's own words, when it had any - the first line of them, since the
+     * rest is usually the same advice three ways. */
+    if (g_outlen > 0) {
+        int i;
+        uc_scpy(g_msg + n, ": ", (int)sizeof g_msg - n);
+        n = (int)strlen(g_msg);
+        for (i = 0; i < g_outlen && g_out[i] != '\n' && n < (int)sizeof g_msg - 1; i++)
+            g_msg[n++] = g_out[i];
+        g_msg[n] = 0;
+    }
+}
+
+static void done_toplevel(int rc)
+{
+    int n = 0;
+    while (n < g_outlen && g_out[n] != '\n' && n < (int)sizeof g_root - 1) n++;
+    if (rc != 0 || n <= 0) { g_root_state = -1; g_root[0] = 0; return; }
+    memcpy(g_root, g_out, (unsigned long)n);
+    g_root[n] = 0;
+    g_root_state = 1;
+}
+
+static void done_branch(void)
+{
+    int n = 0;
+    while (n < g_outlen && g_out[n] != '\n' && n < (int)sizeof g_branch - 1) n++;
+    memcpy(g_branch, g_out, (unsigned long)n);
+    g_branch[n] = 0;
+    /* A detached HEAD has no branch name and --show-current prints nothing. */
+    if (!g_branch[0]) uc_scpy(g_branch, "(detached)", (int)sizeof g_branch);
+}
+
+/* "XY<space>path\0", per entry.  A rename carries two paths and so ends with
+ * an extra "\0<origin>" record, which is skipped rather than shown: the panel
+ * has one row per file and the origin is not one. */
+static void done_status(void)
+{
+    int i = 0;
+    g_ne = 0;
+    while (i < g_outlen && g_ne < UC_SCM_ENTRIES) {
+        int s = i, n;
+        char x, y;
+        while (i < g_outlen && g_out[i]) i++;
+        n = i - s;
+        i++;                                  /* past the NUL */
+        if (n < 4) continue;
+        x = g_out[s];
+        y = g_out[s + 1];
+        uc_scpy(g_e[g_ne].path, g_out + s + 3, (int)sizeof g_e[0].path);
+        g_e[g_ne].x = x;
+        g_e[g_ne].y = y;
+        g_ne++;
+        if (x == 'R' || x == 'C') {           /* the origin record follows */
+            while (i < g_outlen && g_out[i]) i++;
+            i++;
+        }
+    }
+    uc_repaint();
+}
+
+/* Unstaging is "put the entry back the way HEAD has it", which needs HEAD's
+ * mode and blob for that one path.  There is no way to ask for one path
+ * without putting it on a command line, so the whole tree is listed and the
+ * line wanted is picked out of it. */
+static void done_lstree(ScmFile *unused_f)
+{
+    int i = 0, want = (int)strlen(g_want);
+    char line[UC_FULL_MAX + 64];
+    (void)unused_f;
+    while (i < g_outlen) {
+        int s = i, tab = -1, n, j, k;
+        while (i < g_outlen && g_out[i]) { if (g_out[i] == '\t' && tab < 0) tab = i; i++; }
+        n = i - s;
+        i++;
+        if (tab < 0) continue;
+        if (i - 1 - (tab + 1) != want ||
+            memcmp(g_out + tab + 1, g_want, (unsigned long)want)) continue;
+        /* "<mode> <type> <sha>\t<path>" -> "<mode> <sha>\t<path>" */
+        for (j = s; j < tab && g_out[j] != ' '; j++) { }
+        for (k = j + 1; k < tab && g_out[k] != ' '; k++) { }
+        {
+            int at = 0;
+            memcpy(line, g_out + s, (unsigned long)(j - s)); at = j - s;
+            line[at++] = ' ';
+            memcpy(line + at, g_out + k + 1, (unsigned long)(tab - k - 1));
+            at += tab - k - 1;
+            line[at++] = '\t';
+            memcpy(line + at, g_want, (unsigned long)want); at += want;
+            line[at++] = 0;
+            job_queue(J_UPDIDX, 0, g_root, line, at);
+        }
+        g_want[0] = 0;
+        return;
+        (void)n;
+    }
+    /* Not in HEAD at all: it was newly added, so unstaging means removing the
+     * entry rather than restoring one. */
+    if (g_want[0]) {
+        int at = (int)strlen(g_want);
+        memcpy(line, g_want, (unsigned long)at);
+        line[at++] = 0;
+        job_queue(J_RMIDX, 0, g_root, line, at);
+        g_want[0] = 0;
+    }
+}
+
+static void repo_refresh(void)
+{
+    if (g_root_state != 1) return;
+    job_queue(J_BRANCH, 0, g_root, 0, 0);
+    job_queue(J_STATUS, 0, g_root, 0, 0);
+}
+
 static void job_finish(int rc)
 {
     ScmFile *f = req_file(&g_cur);
@@ -342,6 +518,39 @@ static void job_finish(int rc)
     case J_LS:     if (rc == 0) done_ls(f);   break;
     case J_HASH:   if (rc == 0) done_hash(f); break;
     case J_UPDIDX: break;
+    case J_TOPLEVEL: done_toplevel(rc); break;
+    case J_BRANCH:   if (rc == 0) done_branch(); break;
+    case J_STATUS:   if (rc == 0) done_status(); break;
+    case J_LSTREE:   if (rc == 0) done_lstree(0); else g_want[0] = 0; break;
+    case J_ADD:      say("Staged", rc); break;
+    case J_RMIDX:    say("Unstaged", rc); break;
+    case J_COMMIT:   say(rc == 0 ? "Committed" : "Commit failed", rc); break;
+    case J_PUSH:     say(rc == 0 ? "Pushed" : "Push failed", rc); break;
+    case J_PULL:     say(rc == 0 ? "Pulled" : "Pull failed", rc); break;
+    }
+
+    /* Repository-wide follow-ups, before the per-file chain, because those
+     * jobs carry no file and would fall out of the `if (!f)` below. */
+    switch (kind) {
+    case J_TOPLEVEL:
+        if (g_root_state == 1) repo_refresh();
+        job_end();
+        return;
+    case J_ADD: case J_RMIDX: case J_COMMIT: case J_PUSH: case J_PULL:
+        job_end();
+        baselines_stale();
+        repo_refresh();
+        uc_notify(g_msg, rc == 0 ? UC_SEV_INFO : UC_SEV_ERROR);
+        return;
+    case J_UPDIDX:
+        /* Shared by staging a hunk and by unstaging a file: only the first
+         * has a file attached, and the second still has to refresh. */
+        if (!f) { job_end(); baselines_stale(); repo_refresh(); return; }
+        break;
+    case J_LSTREE:
+        job_end();
+        return;
+    default: break;
     }
     job_end();
 
@@ -437,6 +646,19 @@ void uc_scm_tick(void)
     }
     for (i = 0; i < UC_SCM_QUEUE; i++)
         if (g_q[i].used) { job_start(&g_q[i]); return; }
+    /* Where is the repository?  Asked once, at the first frame that has
+     * nothing else to do, because the status bar's branch and every
+     * repository-wide command depend on the answer. */
+    if (g_root_state == 0) {
+        char wd[UC_FULL_MAX];
+        if (!uc_proc_available() || !uc_proc_workdir(0, "", wd, (int)sizeof wd)) {
+            g_root_state = -1;
+        } else {
+            g_root_state = 2;
+            job_queue(J_TOPLEVEL, 0, wd, 0, 0);
+            return;
+        }
+    }
     /* Nothing queued: does any known file still need its baseline? */
     for (i = 0; i < UC_SCM_FILES; i++) {
         f = &g_f[i];
@@ -499,6 +721,9 @@ void uc_scm_invalidate(UcDoc *d)
         ScmFile *f = file_find(d, 0);
         if (f) file_drop_diff(f);
     }
+    /* A save changes what `git status` would say about this file, and the
+     * panel has nothing else to hear it from. */
+    if (g_root_state == 1) repo_refresh();
 }
 
 /* ---- what the gutter and the diff view ask --------------------------------- */
@@ -567,6 +792,67 @@ const char *uc_scm_base(UcDoc *d, int *len)
 }
 
 int uc_scm_busy(void) { return g_p != 0; }
+
+/* ---- the repository, as the panel sees it (UCD-31) -------------------------- */
+
+/* Ask for the root once, then the branch and the status.  Called by the panel
+ * whenever it is shown, which is what keeps it current without a file watcher
+ * (UCD-41) - and by every command that changes the repository. */
+void uc_scm_status_refresh(void)
+{
+    /* The root is found at startup by uc_scm_tick(); until it answers there is
+     * nothing to refresh, and the tick will run repo_refresh() itself when it
+     * lands. */
+    repo_refresh();
+}
+
+int uc_scm_repo(void) { return g_root_state == 1; }
+const char *uc_scm_branch_name(void) { return g_root_state == 1 ? g_branch : ""; }
+const char *uc_scm_message(void) { return g_msg; }
+int uc_scm_changes(void) { return g_ne; }
+
+const UcScmEntry *uc_scm_change(int i)
+{
+    return (i >= 0 && i < g_ne) ? &g_e[i] : 0;
+}
+
+/* `git status` reports a path relative to the repository root, and every job
+ * below runs FROM that root - which is the only working directory where
+ * update-index's stdin paths mean the same thing (see job_cmd). */
+void uc_scm_stage_file(int i)
+{
+    char line[UC_FULL_MAX + 4];
+    int n;
+    if (g_root_state != 1 || i < 0 || i >= g_ne) return;
+    n = (int)strlen(g_e[i].path);
+    if (n <= 0 || n >= (int)sizeof line - 1) return;
+    memcpy(line, g_e[i].path, (unsigned long)n);
+    line[n++] = 0;
+    job_queue(J_ADD, 0, g_root, line, n);
+}
+
+void uc_scm_unstage_file(int i)
+{
+    if (g_root_state != 1 || i < 0 || i >= g_ne) return;
+    uc_scpy(g_want, g_e[i].path, (int)sizeof g_want);
+    job_queue(J_LSTREE, 0, g_root, 0, 0);
+}
+
+void uc_scm_commit(const char *msg)
+{
+    int n;
+    if (g_root_state != 1 || !msg || !msg[0]) return;
+    n = (int)strlen(msg);
+    free(g_commit_msg);
+    g_commit_msg = (char *)malloc((unsigned long)n + 1);
+    if (!g_commit_msg) return;
+    memcpy(g_commit_msg, msg, (unsigned long)n + 1);
+    g_commit_len = n;
+    job_queue(J_COMMIT, 0, g_root, g_commit_msg, g_commit_len);
+}
+
+void uc_scm_push(void) { if (g_root_state == 1) job_queue(J_PUSH, 0, g_root, 0, 0); }
+void uc_scm_pull(void) { if (g_root_state == 1) job_queue(J_PULL, 0, g_root, 0, 0); }
 
 /* ---- staging ---------------------------------------------------------------
  *

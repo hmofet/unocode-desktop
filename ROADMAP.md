@@ -27,10 +27,12 @@ daily driver on Windows, Linux and macOS. What exists:
 go-to-definition, rename and format, and it loads Microsoft's own TypeScript
 and C++ grammars.
 
-**Tier 3 is under way**: UCD-29 and UCD-30 landed on 2026-08-22, so the gutter
-and the minimap mark what changed against the index, and the diff view shows it
-at full size with per-hunk stage and revert. **Start with UCD-31**, the SCM
-panel - the git plumbing it needs is already in `uc_scm.c`.
+**Tier 3 is COMPLETE** (UCD-29, UCD-30 and UCD-31, 2026-08-22/23). The gutter
+and minimap mark what changed against the index, the diff view shows it at full
+size with per-hunk stage and revert, and Source Control lists changed files,
+stages and unstages them, commits, pushes and pulls, with the branch in the
+status bar. **Start with UCD-32**, the first of Tier 4 - which is packaging and
+release rather than capability.
 
 The assistant is what the product is going to be shown doing, and every layer of
 it now exists: the editor lives here (44), the network seam (45), the HTTP +
@@ -929,7 +931,7 @@ and are the gate's cheapest proof that the regex work reaches real colouring.
 
 ---
 
-# Tier 3: source control
+# Tier 3: source control  -  DONE
 
 ### UCD-29: git gutter marks
 **Status:** done (a real line diff against HEAD, in the gutter and the
@@ -1012,10 +1014,42 @@ working file untouched; reverting one hunk restored that line, left the others,
 and **one** Ctrl+Z brought the file back byte-identical.
 
 ### UCD-31: SCM panel
-**Status:** open · **Size:** M · **Depends:** UCD-29
+**Status:** done (changed files, stage/unstage, commit, push/pull, branch in
+the status bar) · **Size:** M · **Depends:** UCD-29
 
 Changed files, stage/unstage, commit with a message, push/pull, current branch in
 the status bar.
+
+**Two sections, because git has two.** A file can be staged AND changed again
+on top, so it gets a row under each, which is what `git status` means and what
+makes stage and unstage separate acts rather than one toggle. The button on a
+row is the ACTION, not the state.
+
+**Every repository-wide command runs from the repository ROOT**, learned once
+from `git rev-parse --show-toplevel`. That is not tidiness: `git status`
+reports paths relative to the root, `git update-index --stdin` resolves them
+against the WORKING DIRECTORY, and both no-op in silence when handed the other
+kind. Run from the root, the two coincide.
+
+**Unstaging is two different acts** and the panel does not make the user know
+which: a tracked file's entry is restored from HEAD (found via
+`git ls-tree -r -z HEAD`, since asking for one path means putting it on a
+command line), and a newly added file's entry is removed outright.
+
+`git pull` is **`--ff-only`**. A merge started by a button, in an editor with no
+conflict resolution, leaves a repository half-merged and nothing here to finish
+it.
+
+**The root is discovered at startup, not when the panel is first shown** - and
+that was a real bug caught by driving it: the branch never reached the status
+bar, and Commit, Push and Pull all quietly did nothing, until Source Control
+had been visited once.
+
+Verified against real repositories by driving the editor: the list and the
+branch, staging a file **in a subdirectory** (`M  sub/nested.txt`), unstaging
+both a tracked file (`M ` back to ` M`) and a new one (`A ` back to `??`) with
+the working tree untouched throughout, committing exactly the staged files, and
+pulling a fast-forward and pushing to a real bare remote.
 
 ---
 

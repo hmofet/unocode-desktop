@@ -92,6 +92,38 @@ int uc_scm_stage_hunk(UcDoc *d, const UcDiffHunk *h);
  * like it ignored the click. */
 int uc_scm_busy(void);
 
+/* ---- the repository, as a whole (UCD-31) ----------------------------------
+ *
+ * Everything here runs from the repository ROOT, which is learned once from
+ * git. That is not tidiness: `git status` reports paths relative to the root,
+ * `git update-index --stdin` resolves them against the WORKING DIRECTORY, and
+ * both no-op in silence when handed the other kind. Run from the root, the two
+ * conventions coincide.
+ */
+
+/* One changed file, as `git status --porcelain` reports it: `x` is the INDEX
+ * side and `y` the WORKING TREE side, each a git status letter or ' '. A file
+ * can be in both at once - staged edits plus newer unstaged ones. */
+typedef struct { char path[UC_FULL_MAX]; char x, y; } UcScmEntry;
+
+#define UC_SCM_ENTRIES 256
+
+/* Re-read the branch and the changed-file list. Cheap to call - it queues,
+ * and the answers arrive over the next frames. */
+void uc_scm_status_refresh(void);
+
+int   uc_scm_repo(void);              /* 1 when the workspace is in a repository */
+const char *uc_scm_branch_name(void); /* "" when there is none                   */
+const char *uc_scm_message(void);     /* the last thing git said, for the panel  */
+int   uc_scm_changes(void);
+const UcScmEntry *uc_scm_change(int i);
+
+void uc_scm_stage_file(int i);
+void uc_scm_unstage_file(int i);
+void uc_scm_commit(const char *msg);
+void uc_scm_push(void);
+void uc_scm_pull(void);
+
 /* One step of whatever child is running. Cheap and reentrant; call it once
  * per frame from uc_frame(). */
 void uc_scm_tick(void);
