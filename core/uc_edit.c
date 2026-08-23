@@ -32,7 +32,16 @@ int uc_ui_h(void)      { return g_uih; }
 
 void uc_metrics_init(void)
 {
+    const char *aa = uc_cfg_str("editor.fontAntialiasing");
+
     g_mono = pc64_shell_font_mono();
+    /* "auto" is a real value, not a missing one: it means leave the platform's
+     * own choice alone.  Only an explicit setting overrides it, which is what
+     * keeps this from quietly changing how the OS renders text when the core
+     * is vendored back into it. */
+    if (uc_ieq(aa, "grayscale")) uno_font_set_subpixel(0);
+    else if (uc_ieq(aa, "subpixel")) uno_font_set_subpixel(1);
+
     g_px = uc_cfg_int("editor.fontSize");
     if (g_px < 8) g_px = 8;
     if (g_px > 40) g_px = 40;

@@ -58,6 +58,7 @@ int   uno_font_draw_mono(int slot, int px, int style, int x, int y,
 int   uno_font_text_w_styled(int slot, int px, int style, const char *s);
 int   uno_font_height_px(int slot, int px);
 int   uno_font_baseline_px(int slot, int px);
+void  uno_font_set_subpixel(int on);   /* LCD subpixel AA; editor.fontAntialiasing */
 
 int   uno_fs_volumes(void);
 const char *uno_fs_volume_name(int vol);

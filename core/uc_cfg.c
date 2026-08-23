@@ -25,6 +25,13 @@
 /* ---- the declared settings ------------------------------------------------ */
 static const UcSettingDef kDefs[] = {
 { "editor.fontSize", UC_T_INT, "14", 0, "Font size in pixels.", 8, 40 },
+/* NOT a VS Code key (see UNOCODE.md).  "auto" leaves whichever mode the
+ * platform chose for itself, because the right answer genuinely differs: pc64
+ * owns its panel and knows the subpixels are RGB-striped, while a desktop
+ * window can be on a rotated display, a pentile one, a projector or an RDP
+ * session, and guessing wrong there is precisely what colour fringing is. */
+{ "editor.fontAntialiasing", UC_T_ENUM, "auto", "auto|grayscale|subpixel",
+  "Glyph anti-aliasing. Subpixel is sharper on an RGB-striped LCD and shows colour fringes anywhere else.", 0, 0 },
 { "editor.tabSize", UC_T_INT, "4", 0, "Spaces a tab is rendered as.", 1, 16 },
 { "editor.insertSpaces", UC_T_BOOL, "true", 0, "Insert spaces when pressing Tab.", 0, 0 },
 { "editor.detectIndentation", UC_T_BOOL, "true", 0, "Take tab size from the file's own indentation.", 0, 0 },

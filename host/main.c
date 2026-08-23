@@ -142,6 +142,7 @@ extern int         uc_col_of(void *d, int off);
 /* re-derive the editor's font metrics after a UI-scale change (uc_edit.c) */
 extern void uc_metrics_init(void);
 extern void uno_font_set_ui_scale(int pct);
+extern void uno_font_set_subpixel(int on);
 extern int  uc_host_dirty_count(void);
 extern int  uc_host_save_all(void);
 
@@ -477,6 +478,25 @@ static int write_ppm(const char *path)
 
 static void boot_app(void)
 {
+    /* THE DESKTOP'S ANTI-ALIASING DEFAULT, before anything measures a glyph.
+     *
+     * The font module ships with subpixel (LCD) AA on, which is right on pc64:
+     * that OS owns its panel and the subpixels really are RGB-striped in the
+     * order it assumes.  A window on somebody's desktop has no such guarantee -
+     * the display may be rotated, pentile, a projector, or an RDP session
+     * resampling everything on the way out - and when the guess is wrong the
+     * filter does not degrade gracefully, it paints orange down the left of
+     * every stem and blue down the right.
+     *
+     * So the hosted build picks greyscale, which is also why the text gets
+     * sharper and not just less colourful: the subpixel path honours the pen's
+     * fractional position at 1/3 of a pixel, while the greyscale path rounds it
+     * to a whole one, and a stem on the pixel grid is a stem you can read.
+     *
+     * editor.fontAntialiasing overrides this in either direction; it is applied
+     * later, from uc_metrics_init(), and only when it is not "auto". */
+    uno_font_set_subpixel(0);
+
     APP = uno_app_main(0);
     unoui_ui_init(&UI, pc64_shell_theme(), FB_W, FB_H);
     APP->build(&WIN);
