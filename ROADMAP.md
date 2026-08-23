@@ -927,7 +927,7 @@ and are the gate's cheapest proof that the regex work reaches real colouring.
 # Tier 3: source control
 
 ### UCD-29: git gutter marks
-**Status:** open · **Size:** M · **Depends:** UCD-14
+**Status:** claimed (agent, 2026-08-22) · **Size:** M · **Depends:** UCD-14
 
 Added / modified / deleted marks against HEAD, in the gutter and the minimap. An
 editor without these reads as dated immediately.
