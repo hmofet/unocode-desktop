@@ -968,7 +968,7 @@ nothing on any other line. The file was never edited in the editor, so those
 marks can only have come from HEAD.
 
 ### UCD-30: diff view
-**Status:** open · **Size:** L · **Depends:** UCD-18, UCD-29
+**Status:** claimed (agent, 2026-08-22) · **Size:** L · **Depends:** UCD-18, UCD-29
 
 Side-by-side and inline, with per-hunk stage and revert.
 
