@@ -114,7 +114,7 @@ Two different things go by this name now, and they run in opposite directions.
 **Outbound - a core change reaching UnoDOS.** This is the common case and it
 needs nothing of you here beyond a green gate: commit to `core/`, and the OS
 picks it up at its next sync (`pc64/tools/sync_unocode.py` there). **A sync is
-gated by pc64's gate, not by ours** - see §4.1, which is now the reason the
+gated by pc64's gate, not by ours** - see ï¿½4.1, which is now the reason the
 flip is safe rather than a caveat on it.
 
 **Inbound - an `[UPSTREAM]` task.** Only unoui, unojs and fb changes are these
@@ -174,8 +174,33 @@ ffmpeg -f x11grab -draw_mouse 1 -video_size 1280x800 -i :99 -frames:v 1 s.png
 verified. This same setup drove Ctrl+K Ctrl+O to a real zenity dialog and
 clicked Save in the close prompt.
 
+Two things learned photographing UCD-29's gutter:
+
+- **`--open` is relative to the WORKSPACE VOLUME, not the filesystem.** An
+  absolute path makes the directory half something that is not a directory of
+  volume 0, nothing opens, and the welcome editor appears instead - which reads
+  as "the feature does not work" rather than "the file never opened".
+- **Read the pixels; do not look at them.** The first version of the check for
+  those marks searched the widest plausible column range for saturated colour,
+  locked onto the blue `int` keyword in the *text*, and reported all twenty
+  lines as modified. What separates a gutter mark from syntax colouring is that
+  it is left of where the text starts AND a solid run a whole line tall. The
+  answer is then exact - `rgb(12,95,173)` is `UC_C_GUTTER_MODIFIED` and nothing
+  else is - where "it looks blue" is not.
+- **An async feature cannot be photographed with `--shot`.** It renders one
+  frame and exits, and anything spawned from `uc_frame()` has not answered yet.
+  Xvfb and a real window, or nothing.
+
 ## 6. Traps already paid for
 
+- **A core file takes `unocode.h`, never `<string.h>` or `<stdlib.h>`.** The
+  core declares the libc it uses itself, spelling every size `unsigned long`.
+  Here that IS `size_t` and both spellings compile, so the gate stays green;
+  pc64 is mingw, where `unsigned long` is 32 bits against a 64-bit `size_t`,
+  and its freestanding `include/string.h` then conflicts with `unocode.h` on
+  memmove/memset/memcmp/strlen/strncmp - twenty errors, none in the new file,
+  all naming files that had not changed. `calloc` is not declared at all;
+  `malloc` + `memset` asks pc64 for nothing new.
 - **`realpath()` into a caller's buffer needs `PATH_MAX`** (4 KB on glibc). A
   1 KB one aborts the process through `_FORTIFY`. Use the allocating form.
 - **`uno_fs_pref_vol()` is also the core's initial WORKSPACE.** Moving it to

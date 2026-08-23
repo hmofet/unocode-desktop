@@ -25,7 +25,12 @@ daily driver on Windows, Linux and macOS. What exists:
 2026-08-21; UCD-21..28 on 2026-08-22). The editor has real Promises and
 `await`, a language-server client with diagnostics, completions, hover,
 go-to-definition, rename and format, and it loads Microsoft's own TypeScript
-and C++ grammars. **Start with UCD-29**, the first of Tier 3.
+and C++ grammars.
+
+**Tier 3 is under way**: UCD-29 landed on 2026-08-22, so the gutter and the
+minimap now mark what changed since the last commit, against a real line diff.
+**Start with UCD-30**, the diff view - which is the same `uc_diff.c` shown at
+full size instead of three pixels wide.
 
 The assistant is what the product is going to be shown doing, and every layer of
 it now exists: the editor lives here (44), the network seam (45), the HTTP +
@@ -927,10 +932,40 @@ and are the gate's cheapest proof that the regex work reaches real colouring.
 # Tier 3: source control
 
 ### UCD-29: git gutter marks
-**Status:** claimed (agent, 2026-08-22) · **Size:** M · **Depends:** UCD-14
+**Status:** done (a real line diff against HEAD, in the gutter and the
+minimap) · **Size:** M · **Depends:** UCD-14
 
 Added / modified / deleted marks against HEAD, in the gutter and the minimap. An
 editor without these reads as dated immediately.
+
+There were marks here already and they could not be trusted.
+`uc_line_changed()` compared line N of the buffer with line N of the snapshot
+taken when the file was opened, so inserting one line at the top marked every
+line beneath it. That is a signal a reader learns to ignore, which is worse
+than not having one.
+
+`core/uc_diff.c` is Myers in its **linear-space** form - the greedy variant
+keeps every V array it computed in order to walk the path back, and a file
+rewritten end to end would want gigabytes of trace. It knows nothing of the
+editor, so `core/tools/test.sh` runs it on the build host in a second in both
+trees; twenty-five cases state the answer as the string the gutter should
+paint and compare it whole.
+
+`core/uc_scm.c` makes the baseline **HEAD**, which is the difference between a
+mark that tells you what you are about to commit and one that tells you what
+you have typed since lunch. It asks `git` through UCD-14's process seam rather
+than reimplementing packfiles and zlib; the path is written to the child's
+**stdin**, never into a shell command line, so a file name may contain a space,
+a quote, a `$` or a `%`. Where there is no git, no repository or no commit -
+pc64 included, where `uc_proc_available()` is 0 and no child is ever started -
+the local snapshot is still the baseline and the diff against it is honest now
+too.
+
+Verified under Xvfb against a real repository by **sampling the pixels**: one
+line changed, two inserted and two deleted give `rgb(12,95,173)` one line tall,
+`rgb(88,124,12)` two lines tall, and a three-pixel `rgb(148,21,27)` wedge, with
+nothing on any other line. The file was never edited in the editor, so those
+marks can only have come from HEAD.
 
 ### UCD-30: diff view
 **Status:** open · **Size:** L · **Depends:** UCD-18, UCD-29
