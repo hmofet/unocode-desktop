@@ -542,7 +542,9 @@ void    uc_doc_retokenize(UcDoc *d);     /* after a language change    */
  * Returns how many it wrote.  For tests and for anything that wants to reason
  * about colouring without being the painter. */
 int     uc_line_scopes(UcDoc *d, int line, short *out, int cap);   /* tokenizer state at line start */
-int     uc_line_changed(UcDoc *d, int line); /* 0 same, 1 modified, 2 added   */
+/* What changed since the last commit is uc_scm.h's question now (UCD-29).
+ * uc_line_changed() lived here and compared line N against line N of the local
+ * snapshot, which marks the whole file below any insertion. */
 
 /* editing - every one of these is undoable and multi-cursor aware */
 void    uc_insert(UcDoc *d, const char *s, int n);

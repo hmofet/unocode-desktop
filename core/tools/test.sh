@@ -1,10 +1,12 @@
 #!/bin/sh
-# UnoCode core tests - the JSONC parser and the regex engine, built natively.
+# UnoCode core tests - the JSONC parser, the regex engine and the line diff,
+# built natively.
 #
-# These two files are pure logic (no framebuffer, no toolkit, no filesystem),
+# These three files are pure logic (no framebuffer, no toolkit, no filesystem),
 # so they can be tested on the build host in a second instead of through a
 # QEMU boot.  Every theme, keybinding, snippet, manifest and grammar in the
-# product is read through them.
+# product is read through the first two, and every mark in the gutter is
+# decided by the third.
 #
 #   sh core/tools/test.sh          (UnoCode Desktop, where the core lives)
 #   sh unocode/tools/test.sh       (UnoDOS, where it is vendored)
@@ -34,6 +36,7 @@ CC="${CC:-gcc}"
 mkdir -p "$CORE/build"
 $CC -O1 -g -Wall -Wextra -Wno-unused-parameter \
     -I"$CORE" -I"$U/pc64" -I"$U/unoui" -I"$U/ps2" \
-    "$CORE/uc_json.c" "$CORE/uc_rx.c" "$CORE/uc_util.c" "$CORE/tools/uc_test.c" \
+    "$CORE/uc_json.c" "$CORE/uc_rx.c" "$CORE/uc_util.c" "$CORE/uc_diff.c" \
+    "$CORE/tools/uc_test.c" \
     -o "$CORE/build/uc_test"
 "$CORE/build/uc_test"

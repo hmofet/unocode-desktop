@@ -23,6 +23,7 @@
  * ======================================================================== */
 #include "unocode.h"
 #include "uc_lsp.h"
+#include "uc_scm.h"
 #include "uno_uuiapp.h"
 #include "uno_appdesc.h"
 
@@ -585,6 +586,7 @@ static void uc_closed(void)
     uc_ai_abort();
     uc_term_child_stop();      /* a build must not outlive the window */
     uc_lsp_shutdown_all();     /* nor a compiler holding a gigabyte     */
+    uc_scm_shutdown();         /* nor a git that is waiting on a lock    */
     uc_quick_close();
     uc_find_close();
     uc_suggest_close();
@@ -602,6 +604,7 @@ static void uc_frame(void)
     uc_search_tick();
     uc_term_tick();
     uc_lsp_tick();
+    uc_scm_tick();
     uc_hover_tick(uc_doc_active());
     /* Repaint on the CARET's cadence, not on the frame's: a blinking caret
      * needs two repaints a second, and asking for one every frame would keep

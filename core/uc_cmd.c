@@ -22,6 +22,7 @@
  * ======================================================================== */
 #include "unocode.h"
 #include "uc_secret.h"
+#include "uc_scm.h"
 
 /* F-keys, above the UI_KEY_* range so the two spaces cannot collide.  The
  * shell hands the module an EFI SimpleTextIn scan code, where F1..F12 are
@@ -1225,6 +1226,26 @@ static void c_wordwrap(void)
     int on = strcmp(uc_cfg_str("editor.wordWrap"), "on") != 0;
     uc_cfg_set("editor.wordWrap", on ? "\"on\"" : "\"off\"");
 }
+/* Ask git again from nothing (UCD-29).  HEAD moves for reasons the editor
+ * never sees - a commit, a checkout, a rebase in the terminal next door - and
+ * until file watching lands (UCD-41) this command is what says so.
+ *
+ * It says WHICH BASELINE the marks mean, because that is the one thing the
+ * gutter cannot show: a bar looks identical whether it means "changed since
+ * the last commit" or "changed since the last save", and those are very
+ * different claims.  It is read BEFORE the invalidate, because after it the
+ * answer is "not yet known" until git has been asked again. */
+static void c_scm_refresh(void)
+{
+    UcDoc *d = uc_doc_active();
+    int tracked = d && uc_scm_tracked(d);
+    uc_scm_invalidate(0);
+    uc_notify(tracked
+              ? "Rechecking the open files against HEAD"
+              : "Rechecking - no commit for this file, so its marks are "
+                "against the last save",
+              UC_SEV_INFO);
+}
 static void c_next_editor(void)
 {
     int n = uc_doc_count(), i = uc_doc_active_index();
@@ -1429,6 +1450,7 @@ void uc_cmd_init(void)
     reg("workbench.action.zoomReset", "View", "Reset Zoom", c_zoom_reset);
     reg("editor.action.toggleMinimap", "View", "Toggle Minimap", c_minimap);
     reg("editor.action.toggleWordWrap", "View", "Toggle Word Wrap", c_wordwrap);
+    reg("scm.refresh", "SCM", "Refresh Diff Decorations", c_scm_refresh);
 
     reg("workbench.action.selectTheme", "Preferences", "Color Theme", c_theme);
     reg("workbench.action.editor.changeLanguageMode", "Preferences", "Change Language Mode", c_langmode);

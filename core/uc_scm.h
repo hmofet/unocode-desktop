@@ -1,0 +1,83 @@
+/* ===========================================================================
+ * uc_scm.h - what changed since the last commit, and the diff that answers it
+ * (UCD-29).
+ *
+ * THE GUTTER USED TO LIE, CHEAPLY.  Before this, `uc_line_changed()` compared
+ * line N of the buffer with line N of the snapshot taken when the file was
+ * opened.  That is one string compare per visible line and it is wrong the
+ * moment anything is INSERTED: every line below the insertion shifts by one,
+ * compares unequal, and the gutter paints the rest of the file as modified.
+ * A gutter that marks four hundred lines because you added one is not a
+ * signal, and a reader learns to ignore it.  So the comparison here is a real
+ * line diff, and the answer distinguishes the three things a reader wants:
+ * this line is NEW, this line CHANGED, and lines were DELETED just here.
+ *
+ * THE BASELINE IS HEAD WHERE THERE IS A HEAD.  "Changed" means changed against
+ * the last commit, not against whenever this window happened to open the file
+ * - a file opened three days ago and saved twenty times has a clean local
+ * snapshot and a large real diff, and it is the real diff that decides whether
+ * you are ready to commit.  Where there is no git and no commit, the local
+ * snapshot is still the baseline, exactly as before; what changes there is
+ * only that the diff against it is now honest.
+ *
+ * GIT IS A CHILD PROCESS, NOT A LIBRARY.  Reading HEAD's copy of a file means
+ * loose objects, packfiles, deltas, the index and zlib - thousands of lines to
+ * reimplement, kept correct forever against a format we do not own, to arrive
+ * at what `git` on the PATH already answers. So the editor asks git, through
+ * the seam UCD-14 already built for the terminal. That also settles pc64 for
+ * free: `uc_proc_available()` is 0 there, no child is ever started, and the
+ * gutter falls back to the local snapshot rather than pretending.
+ *
+ * NOTHING HERE BLOCKS A FRAME.  The child is spawned, written to and drained
+ * from uc_scm_tick(), one step per frame, the same discipline as UCD-47's
+ * request and UCD-22's language server.  A `git` that hangs on a network
+ * filesystem costs the gutter its marks, never the editor its frame.
+ *
+ * THE REQUEST CARRIES NO SHELL QUOTING.  Both platforms spawn through a shell
+ * (`/bin/sh -c`, `cmd.exe /c`), and a file name reaching a shell is a file
+ * name that can contain a space, a quote, a `$` or a `%`. So the command line
+ * is the FIXED string `git cat-file --batch` and the path is written to the
+ * child's STDIN, where no shell can see it. The reply is length-prefixed, so
+ * it is also framed rather than sniffed - a file whose contents end mid-line,
+ * or contain NULs, arrives intact.
+ * ======================================================================== */
+#ifndef UC_SCM_H
+#define UC_SCM_H
+
+/* A subsystem, not a platform seam, so it speaks the editor's own types and
+ * takes unocode.h for them - UcDoc is a typedef of an anonymous struct and
+ * cannot be forward-declared, the same reason uc_lsp.h does this.  The diff
+ * itself is uc_diff.h, which deliberately knows about none of that. */
+#include "unocode.h"
+#include "uc_diff.h"
+
+/* The UC_DIFF_* byte for every line of `d`'s CURRENT text, or NULL when there
+ * is nothing to draw - no baseline, or git has not answered yet. `*n` receives
+ * the length, which is uc_line_count(d).
+ *
+ * The WHOLE array rather than one line at a time, because the minimap marks
+ * every changed line in the file and not just the forty on screen: a per-line
+ * call that has to find the document first turns that into a lookup per line
+ * of the file, per frame. Valid until the next edit or the next uc_scm_ call. */
+const unsigned char *uc_scm_flags(UcDoc *d, int *n);
+
+/* 1 when this document's baseline came from git HEAD rather than from the
+ * local open/save snapshot. A bar in the gutter looks the same either way, so
+ * this is how anything explaining what "changed" means finds out which it is. */
+int uc_scm_tracked(UcDoc *d);
+
+/* Forget and recompute. With a document: its DIFF only, because a save
+ * replaces the local snapshot an untracked file is compared against and does
+ * not move HEAD. With NULL: everything, baselines included, which is what a
+ * commit, a checkout or a rebase outside the editor calls for - and until file
+ * watching lands (UCD-41) nothing tells us one happened. */
+void uc_scm_invalidate(UcDoc *d);
+
+/* One step of whatever child is running. Cheap and reentrant; call it once
+ * per frame from uc_frame(). */
+void uc_scm_tick(void);
+
+/* Kill any running child. Called on shutdown. */
+void uc_scm_shutdown(void);
+
+#endif /* UC_SCM_H */

@@ -11,7 +11,9 @@
  * ======================================================================== */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "unocode.h"
+#include "uc_diff.h"
 
 static int fails, checks;
 
@@ -315,10 +317,179 @@ static void test_rx(void)
     } else { fails++; printf("  FAIL  (a+)+b did not compile\n"); }
 }
 
+
+/* ---- the line diff (UCD-29) ------------------------------------------------
+ *
+ * The gutter's whole claim rests on this, and a diff is the classic piece of
+ * code that is easy to write plausibly and hard to write correctly: the
+ * failures are not crashes, they are marks in the wrong place, which look
+ * like a rendering problem three files away.  So every case here is stated as
+ * the STRING the gutter should paint - one character per line, '.' for clean,
+ * 'M' modified, 'A' added, 'D' deletions hanging above - and compared whole.
+ */
+static void diff_case(const char *a, const char *b, const char *want)
+{
+    unsigned char f[64];
+    char got[65];
+    int n = uc_diff_nlines(b, (int)strlen(b)), i;
+    checks++;
+    if (n > 64) { fails++; printf("  FAIL  diff case too long\n"); return; }
+    if (!uc_diff_lines(a, (int)strlen(a), b, (int)strlen(b), f, n, 0, 0)) {
+        fails++; printf("  FAIL  diff refused: %s\n", want);
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        got[i] = (f[i] & UC_DIFF_MODIFIED) ? 'M' :
+                 (f[i] & UC_DIFF_ADDED)    ? 'A' : '.';
+        if (f[i] & UC_DIFF_DELETED) got[i] = (got[i] == '.') ? 'D' : 'X';
+    }
+    got[n] = 0;
+    if (strcmp(got, want)) {
+        fails++;
+        printf("  FAIL  diff: wanted %s, got %s\n", want, got);
+    }
+}
+
+static void test_diff(void)
+{
+    /* 1000 lines of "other %d\n" is 9,890 bytes - a byte per line more than
+     * "line %d\n", which is the kind of arithmetic that is wrong in silence
+     * until _FORTIFY aborts the process with the buffered output still
+     * unflushed, so nothing at all prints and every earlier test looks like
+     * the suspect. */
+    char big[11000], big2[11000];
+    unsigned char flags[1100];
+    int i, add = 0, rem = 0, at;
+
+    printf("diff:\n");
+
+    /* the shapes the gutter is for */
+    diff_case("a\nb\nc\n", "a\nb\nc\n",        "....");
+    diff_case("a\nb\nc\n", "a\nB\nc\n",        ".M..");
+    diff_case("a\nb\nc\n", "a\nb\nX\nc\n",     "..A..");
+    diff_case("a\nb\nc\n", "a\nc\n",           ".D.");
+    diff_case("",          "a\n",              "A.");
+
+    /* THE BUG THIS TASK EXISTS TO FIX.  One line inserted near the top used
+     * to mark every line below it, because the old check compared line N with
+     * line N of the snapshot.  A real diff marks exactly the new line. */
+    diff_case("a\nb\nc\nd\ne\nf\n", "a\nX\nb\nc\nd\ne\nf\n", ".A......");
+
+    /* A deletion likewise must not smear.  The mark hangs on the line that
+     * moved up into the gap. */
+    diff_case("a\nb\nc\nd\ne\n", "a\nb\nd\ne\n", "..D..");
+
+    /* An edit is a deletion against an insertion, and has to be recognised as
+     * ONE thing.  Two lines replaced by two are two modified lines - not two
+     * additions under a deletion marker. */
+    diff_case("a\nb\nc\nd\n", "a\nX\nY\nd\n", ".MM..");
+    /* Three replaced by one: one modified line, and the two surplus deletions
+     * hang above the line that follows. */
+    diff_case("a\nb\nc\nd\ne\n", "a\nX\ne\n", ".MD.");
+    /* One replaced by three: one modified and two added. */
+    diff_case("a\nb\nc\n", "a\nX\nY\nZ\nc\n", ".MAA..");
+
+    /* Changes at the very edges, where the prefix/suffix trim has nothing to
+     * bite on. */
+    diff_case("a\nb\n", "X\nb\n",   "M..");
+    diff_case("a\nb\n", "a\nX\n",   ".M.");
+    diff_case("a\nb\n", "a\nb\nX\n", "..A.");
+    /* Cut off the end there is nowhere below to hang the mark, so it goes on
+     * the last line rather than nowhere. */
+    diff_case("a\nb\nc\n", "a\n",   ".D");
+
+    /* Moved text: a line diff sees a deletion where the line was and an
+     * addition where it went, which is all it should claim to see. */
+    diff_case("x\na\nb\nc\n", "a\nb\nc\nx\n", "D..A.");
+
+    /* A file with no trailing newline against one that has it: the empty last
+     * line is the difference and it is the only line marked. */
+    diff_case("a\nb", "a\nb\n", "..A");
+
+    /* CRLF.  git hands the blob back raw, so a CRLF repository's baseline has
+     * a '\r' on every line while the buffer does not.  If those are compared
+     * byte for byte the whole file reads as modified. */
+    diff_case("a\r\nb\r\nc\r\n", "a\nb\nc\n", "....");
+    diff_case("a\r\nb\r\nc\r\n", "a\nB\nc\n", ".M..");
+
+    /* Nothing in common at all, and the same number of lines: three deletions
+     * pair off against three insertions, so this is three modified lines and
+     * not a deletion marker anywhere. */
+    diff_case("a\nb\nc", "x\ny\nz", "MMM");
+
+    /* Counted the way `git diff --numstat` counts: a modified line is one
+     * added and one removed. */
+    checks++;
+    if (!uc_diff_lines("a\nb\nc\n", 6, "a\nX\nY\nc\n", 8, flags, 5, &add, &rem) ||
+        add != 2 || rem != 1) {
+        fails++;
+        printf("  FAIL  numstat: wanted +2 -1, got +%d -%d\n", add, rem);
+    }
+
+    /* The empty cases, which is where an off-by-one lives if there is one. */
+    diff_case("",   "",   ".");
+    diff_case("a",  "a",  ".");
+    diff_case("a",  "",   "M");
+    diff_case("",   "a",  "M");
+
+    /* Scale, and the shape that used to need O(D^2) memory: a thousand lines
+     * with one changed in the middle, then a thousand lines with NOTHING in
+     * common, which is the worst case the linear-space refinement exists for.
+     * Both have to finish; the second must not be marked as anything less
+     * than wholesale. */
+    big[0] = 0;
+    for (i = 0; i < 1000; i++) {
+        int n = (int)strlen(big);
+        sprintf(big + n, "line %d\n", i);
+    }
+    strcpy(big2, big);
+    at = (int)(strstr(big2, "line 500\n") - big2);
+    memcpy(big2 + at, "LINE 500\n", 9);
+    checks++;
+    if (!uc_diff_lines(big, (int)strlen(big), big2, (int)strlen(big2),
+                       flags, 1001, &add, &rem) ||
+        add != 1 || rem != 1 || !(flags[500] & UC_DIFF_MODIFIED)) {
+        fails++;
+        printf("  FAIL  1000 lines, one changed: +%d -%d flag %d\n",
+               add, rem, flags[500]);
+    } else {
+        printf("  ok    1000 lines, one changed in the middle\n");
+    }
+
+    big2[0] = 0;
+    for (i = 0; i < 1000; i++) {
+        int n = (int)strlen(big2);
+        sprintf(big2 + n, "other %d\n", i);
+    }
+    checks++;
+    if (!uc_diff_lines(big, (int)strlen(big), big2, (int)strlen(big2),
+                       flags, 1001, &add, &rem) || add != 1000 || rem != 1000) {
+        fails++;
+        printf("  FAIL  1000 lines, nothing in common: +%d -%d\n", add, rem);
+    } else {
+        printf("  ok    1000 lines with nothing in common, in linear space\n");
+    }
+
+    /* A capacity SMALLER than the file must not be written past.  The gutter
+     * sizes its array from uc_line_count() and the two counts have to agree,
+     * but a diff that trusts that is a buffer overrun waiting for the day
+     * they do not. */
+    memset(flags, 0xEE, sizeof flags);
+    checks++;
+    if (!uc_diff_lines("a\nb\nc\nd\n", 8, "X\nY\nZ\nW\n", 8, flags, 2, 0, 0)) {
+        fails++; printf("  FAIL  diff refused a short capacity\n");
+    } else if (flags[2] != 0xEE) {
+        fails++; printf("  FAIL  diff wrote past the capacity it was given\n");
+    }
+
+    uc_diff_free_scratch();
+}
+
 int main(void)
 {
     test_json();
     test_rx();
+    test_diff();
     printf("\n%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }
