@@ -109,8 +109,14 @@ void host_icon_set(SDL_Window *win)
  * to read two of them. */
 extern int uc_host_chrome(unsigned *bg, unsigned *fg);
 
-#if defined(_WIN32)
+/* All three branches below need the native window handle, so this is included
+ * ONCE here rather than per branch.  It was per branch, and the macOS branch
+ * was the one that did not get a copy - which built fine on Linux and Windows
+ * and died at mba an hour later, the exact failure sources.sh's one-list rule
+ * exists to prevent, reproduced by hand inside a single file. */
 #include <SDL_syswm.h>
+
+#if defined(_WIN32)
 #include <windows.h>
 
 /* Resolved at run time rather than linked: dwmapi is present on every Windows
@@ -178,7 +184,6 @@ static void chrome_native(SDL_Window *win, int dark, unsigned bg, unsigned fg)
 
 #else
 
-#include <SDL_syswm.h>
 #include <dlfcn.h>
 
 /* X11 has no caption-colour protocol; the closest thing is _GTK_THEME_VARIANT,
