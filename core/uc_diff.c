@@ -248,45 +248,93 @@ static int v_reserve(int need)
  * second is not. */
 #define UC_DIFF_MAX_LINES 400000
 
-int uc_diff_lines(const char *a, int alen, const char *b, int blen,
-                  unsigned char *flags, int nflags, int *added, int *removed)
+/* Run the search and leave the edit script in c->del / c->ins.  1 on success,
+ * and the caller must call script_free() either way.  Two consumers want the
+ * same script - the gutter's per-line flags and the diff view's hunks - and
+ * the expensive part is identical for both. */
+static int script_build(const char *a, int alen, const char *b, int blen,
+                        DiffCtx *c, int *pna, int *pnb)
 {
-    DiffCtx c;
-    int na, nb, ok = 0, vneed;
+    int na, nb, vneed;
 
-    if (added)   *added   = 0;
-    if (removed) *removed = 0;
-    if (!b || blen < 0 || !flags || nflags <= 0) return 0;
+    memset(c, 0, sizeof *c);
+    if (!b || blen < 0) return 0;
     if (!a || alen < 0) { a = ""; alen = 0; }
 
     na = uc_diff_nlines(a, alen);
     nb = uc_diff_nlines(b, blen);
+    *pna = na; *pnb = nb;
     if (na + nb > UC_DIFF_MAX_LINES) return 0;
 
-    memset(&c, 0, sizeof c);
-    memset(flags, 0, (unsigned long)nflags);
-    c.a = a; c.b = b;
-    c.la  = (DiffLine *)malloc((unsigned long)na * sizeof(DiffLine));
-    c.lb  = (DiffLine *)malloc((unsigned long)nb * sizeof(DiffLine));
+    c->a = a; c->b = b;
+    c->la  = (DiffLine *)malloc((unsigned long)na * sizeof(DiffLine));
+    c->lb  = (DiffLine *)malloc((unsigned long)nb * sizeof(DiffLine));
     /* malloc + memset rather than calloc: the core declares malloc, realloc
      * and free and no more, so calloc is a libc entry point pc64 has never
      * had to provide and this is not the file to start asking for one in. */
-    c.del = (unsigned char *)malloc((unsigned long)na);
-    c.ins = (unsigned char *)malloc((unsigned long)nb);
-    if (c.del) memset(c.del, 0, (unsigned long)na);
-    if (c.ins) memset(c.ins, 0, (unsigned long)nb);
+    c->del = (unsigned char *)malloc((unsigned long)na);
+    c->ins = (unsigned char *)malloc((unsigned long)nb);
+    if (c->del) memset(c->del, 0, (unsigned long)na);
+    if (c->ins) memset(c->ins, 0, (unsigned long)nb);
     /* Room for every diagonal the top-level call can reach, indexed from the
      * middle.  Every recursive call is smaller, so this is sized once. */
     vneed = 2 * ((na + nb + 1) / 2 + 3) + 3;
-    if (!c.la || !c.lb || !c.del || !c.ins || !v_reserve(vneed)) goto done;
-    c.v1 = g_v1; c.v2 = g_v2; c.voff = vneed / 2;
+    if (!c->la || !c->lb || !c->del || !c->ins || !v_reserve(vneed)) return 0;
+    c->v1 = g_v1; c->v2 = g_v2; c->voff = vneed / 2;
 
-    lines_split(a, alen, c.la, na);
-    lines_split(b, blen, c.lb, nb);
-    diff_rec(&c, 0, na, 0, nb);
+    lines_split(a, alen, c->la, na);
+    lines_split(b, blen, c->lb, nb);
+    diff_rec(c, 0, na, 0, nb);
+    return 1;
+}
+
+static void script_free(DiffCtx *c)
+{
+    free(c->la); free(c->lb); free(c->del); free(c->ins);
+    c->la = 0; c->lb = 0; c->del = 0; c->ins = 0;
+}
+
+/* The runs of change, in order.  Both sides are consumed on the same visit -
+ * a deletion sitting against an insertion is ONE hunk, not a deletion hunk
+ * followed by an insertion hunk, because that is the thing a reader means by
+ * "this hunk" and the thing `git apply` wants in one @@ header. */
+int uc_diff_hunks(const char *a, int alen, const char *b, int blen,
+                  UcDiffHunk *out, int cap)
+{
+    DiffCtx c;
+    int na = 0, nb = 0, i = 0, j = 0, n = 0;
+
+    if (!script_build(a, alen, b, blen, &c, &na, &nb)) { script_free(&c); return -1; }
+    while (i < na || j < nb) {
+        if ((i < na && c.del[i]) || (j < nb && c.ins[j])) {
+            UcDiffHunk h;
+            h.a0 = i; h.b0 = j;
+            while (i < na && c.del[i]) i++;
+            while (j < nb && c.ins[j]) j++;
+            h.an = i - h.a0;
+            h.bn = j - h.b0;
+            if (out && n < cap) out[n] = h;
+            n++;
+        } else {
+            i++; j++;
+        }
+    }
+    script_free(&c);
+    return n;
+}
+
+int uc_diff_lines(const char *a, int alen, const char *b, int blen,
+                  unsigned char *flags, int nflags, int *added, int *removed)
+{
+    DiffCtx c;
+    int na = 0, nb = 0;
+
+    if (added)   *added   = 0;
+    if (removed) *removed = 0;
+    if (!flags || nflags <= 0) return 0;
+    memset(flags, 0, (unsigned long)nflags);
+    if (!script_build(a, alen, b, blen, &c, &na, &nb)) { script_free(&c); return 0; }
     script_to_flags(&c, na, nb, flags, nflags, added, removed);
-    ok = 1;
-done:
-    free(c.la); free(c.lb); free(c.del); free(c.ins);
-    return ok;
+    script_free(&c);
+    return 1;
 }

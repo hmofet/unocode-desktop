@@ -268,6 +268,14 @@ int uc_proc_read_err(uc_proc *p, char *buf, int cap)
     return 0;
 }
 
+void uc_proc_close_stdin(uc_proc *p)
+{
+    /* Nulled as well as closed: uc_proc_write() already refuses a null handle
+     * and uc_proc_free() only closes what is still set, so writing or freeing
+     * after this is a no-op rather than a second CloseHandle on a stale one. */
+    if (p && p->in_w) { CloseHandle(p->in_w); p->in_w = 0; }
+}
+
 int uc_proc_write(uc_proc *p, const char *s, int n)
 {
     DWORD put = 0;
@@ -368,6 +376,11 @@ struct uc_proc {
     int fd_err;                   /* pipe mode: stderr; -1 on a pty         */
     int pid;
     int exited, code;
+    /* Set by uc_proc_close_stdin(). It cannot be inferred from fd_in going to
+     * -1, because -1 ALSO means "this is a pty, whose one fd carries both
+     * directions" - and a write that then fell through to that fd would go
+     * into the read end of a pipe rather than nowhere. */
+    int in_closed;
 };
 
 int uc_proc_available(void) { return 1; }
@@ -511,10 +524,20 @@ int uc_proc_read(uc_proc *p, char *buf, int cap)
     return -1;
 }
 
+void uc_proc_close_stdin(uc_proc *p)
+{
+    /* Only the PIPE end. On a pty there is one fd for both directions, and
+     * closing it would take the child's output with it - so a pty child has
+     * no separate stdin and this correctly does nothing to one. */
+    if (!p) return;
+    p->in_closed = 1;
+    if (p->fd_in >= 0) { close(p->fd_in); p->fd_in = -1; }
+}
+
 int uc_proc_write(uc_proc *p, const char *s, int n)
 {
     int put, fd;
-    if (!p || n <= 0) return 0;
+    if (!p || n <= 0 || p->in_closed) return 0;
     fd = (p->fd_in >= 0) ? p->fd_in : p->fd;   /* pipes have two ends */
     put = (int)write(fd, s, (size_t)n);
     return put > 0 ? put : 0;

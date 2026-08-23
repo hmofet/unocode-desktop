@@ -27,10 +27,10 @@ daily driver on Windows, Linux and macOS. What exists:
 go-to-definition, rename and format, and it loads Microsoft's own TypeScript
 and C++ grammars.
 
-**Tier 3 is under way**: UCD-29 landed on 2026-08-22, so the gutter and the
-minimap now mark what changed since the last commit, against a real line diff.
-**Start with UCD-30**, the diff view - which is the same `uc_diff.c` shown at
-full size instead of three pixels wide.
+**Tier 3 is under way**: UCD-29 and UCD-30 landed on 2026-08-22, so the gutter
+and the minimap mark what changed against the index, and the diff view shows it
+at full size with per-hunk stage and revert. **Start with UCD-31**, the SCM
+panel - the git plumbing it needs is already in `uc_scm.c`.
 
 The assistant is what the product is going to be shown doing, and every layer of
 it now exists: the editor lives here (44), the network seam (45), the HTTP +
@@ -968,9 +968,48 @@ nothing on any other line. The file was never edited in the editor, so those
 marks can only have come from HEAD.
 
 ### UCD-30: diff view
-**Status:** claimed (agent, 2026-08-22) · **Size:** L · **Depends:** UCD-18, UCD-29
+**Status:** done (side-by-side and inline, per-hunk stage and revert against
+the index) · **Size:** L · **Depends:** UCD-18, UCD-29
 
 Side-by-side and inline, with per-hunk stage and revert.
+
+`core/uc_dv.c`. It is a **mode on an editor, not a second document**: a tab
+here IS a document, and the only diff this editor can show is the one the
+gutter is already marking. The deviation that buys is that one file cannot be
+diffed in one group and plain in the other.
+
+**The rows are the data structure.** Everything hard about drawing a diff is
+alignment, so it is settled once into a list of rows and both layouts and the
+hit test read it. Side by side pairs a removal with the insertion it sits
+against, so an edited line faces its old self; inline lists removals then
+additions, the way a patch reads.
+
+**The baseline moved from HEAD to the INDEX** (`:./name` rather than
+`HEAD:./name`). Staging has to be observable: a hunk staged from this view must
+stop being shown as changed, and against HEAD it would not. For a file with
+nothing staged the two are identical, which is the ordinary case.
+
+**Staging says what it means.** "Stage this hunk" is expressed as "the index
+should now hold exactly this content" - `git hash-object -w --stdin`, then
+`git update-index -z --index-info` - rather than as a generated patch fed to
+`git apply --cached`. The patch route is one command instead of three and worse
+in every other way: it must get context lines, 1-based arithmetic and "\ No
+newline at end of file" all right, it can half-apply, and **when the path is
+not what git expected it skips the patch, prints nothing and exits 0**.
+
+**Known gap: no syntax colouring inside the diff view.** The current side is a
+UcDoc and could be tokenized; the baseline is a plain buffer with no document
+behind it, and colouring one side only reads as a fault rather than a choice.
+Both sides are drawn in the editor's foreground over the add/remove tints,
+which is what `git diff` shows.
+
+Verified by driving the real editor under Xvfb, through the command palette by
+name: both layouts photographed and their tints sampled (`rgb(44,52,26)` add,
+`rgb(58,28,30)` remove, plain background for context and for a side with
+nothing to show); staging one hunk left `git diff --cached` holding **exactly**
+that hunk (`1 1`) with the other two changes still unstaged (`2 2`) and the
+working file untouched; reverting one hunk restored that line, left the others,
+and **one** Ctrl+Z brought the file back byte-identical.
 
 ### UCD-31: SCM panel
 **Status:** open · **Size:** M · **Depends:** UCD-29

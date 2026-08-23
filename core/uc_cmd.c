@@ -1235,6 +1235,46 @@ static void c_wordwrap(void)
  * the last commit" or "changed since the last save", and those are very
  * different claims.  It is read BEFORE the invalidate, because after it the
  * answer is "not yet known" until git has been asked again. */
+/* The diff view (UCD-30).  Opening it is a toggle on the active editor rather
+ * than a new tab, because the diff it shows is this file's and there is
+ * nothing else it could be showing. */
+static void c_scm_open_changes(void)
+{
+    UcDoc *d = uc_doc_active();
+    if (!d) return;
+    d->diff_view = (unsigned char)!d->diff_view;
+    d->dv_scroll = 0;
+    d->dv_sel = 0;
+    if (d->diff_view && !uc_scm_tracked(d))
+        uc_notify("No index copy of this file - showing changes since it was opened",
+                  UC_SEV_INFO);
+    uc_repaint();
+}
+static void c_scm_inline(void)
+{
+    int on = !uc_cfg_bool("diffEditor.renderSideBySide");
+    uc_cfg_set("diffEditor.renderSideBySide", on ? "true" : "false");
+    uc_repaint();
+}
+static void c_scm_next_change(void) { uc_dv_go(uc_doc_active(),  1); }
+static void c_scm_prev_change(void) { uc_dv_go(uc_doc_active(), -1); }
+static void c_scm_stage_hunk(void)
+{
+    UcDoc *d = uc_doc_active();
+    if (!d || !d->diff_view) { uc_notify("Open Changes first", UC_SEV_INFO); return; }
+    if (uc_dv_stage_hunk(d, d->dv_sel))
+        uc_notify("Staging that change...", UC_SEV_INFO);
+    else
+        uc_notify("That change could not be staged", UC_SEV_WARN);
+}
+static void c_scm_revert_hunk(void)
+{
+    UcDoc *d = uc_doc_active();
+    if (!d || !d->diff_view) { uc_notify("Open Changes first", UC_SEV_INFO); return; }
+    if (!uc_dv_revert_hunk(d, d->dv_sel))
+        uc_notify("That change could not be reverted", UC_SEV_WARN);
+}
+
 static void c_scm_refresh(void)
 {
     UcDoc *d = uc_doc_active();
@@ -1451,6 +1491,12 @@ void uc_cmd_init(void)
     reg("editor.action.toggleMinimap", "View", "Toggle Minimap", c_minimap);
     reg("editor.action.toggleWordWrap", "View", "Toggle Word Wrap", c_wordwrap);
     reg("scm.refresh", "SCM", "Refresh Diff Decorations", c_scm_refresh);
+    reg("scm.openChanges", "SCM", "Open Changes", c_scm_open_changes);
+    reg("scm.toggleInlineView", "SCM", "Toggle Inline View", c_scm_inline);
+    reg("scm.nextChange", "SCM", "Next Change", c_scm_next_change);
+    reg("scm.previousChange", "SCM", "Previous Change", c_scm_prev_change);
+    reg("scm.stageHunk", "SCM", "Stage Selected Change", c_scm_stage_hunk);
+    reg("scm.revertHunk", "SCM", "Revert Selected Change", c_scm_revert_hunk);
 
     reg("workbench.action.selectTheme", "Preferences", "Color Theme", c_theme);
     reg("workbench.action.editor.changeLanguageMode", "Preferences", "Change Language Mode", c_langmode);

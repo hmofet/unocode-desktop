@@ -73,6 +73,25 @@ int uc_scm_tracked(UcDoc *d);
  * watching lands (UCD-41) nothing tells us one happened. */
 void uc_scm_invalidate(UcDoc *d);
 
+/* The baseline itself - the index's copy of this file, or the local snapshot
+ * where there is no index - for a caller that has to SHOW it rather than just
+ * know which lines differ (UCD-30). NULL when there is none yet. Valid until
+ * the next edit or the next uc_scm_ call. */
+const char *uc_scm_base(UcDoc *d, int *len);
+
+/* Put one hunk of `d` into the index, leaving the rest of the file's staged
+ * state alone (UCD-30). 1 if it was started - it is asynchronous, and what
+ * confirms it is the baseline coming back changed, since git's own index
+ * writers report success whether or not they did anything.
+ *
+ * 0 means it was not even attempted: no git, no index copy of this file, or
+ * one already in flight for it. */
+int uc_scm_stage_hunk(UcDoc *d, const UcDiffHunk *h);
+
+/* 1 while a git child is running, so a view can say so rather than looking
+ * like it ignored the click. */
+int uc_scm_busy(void);
+
 /* One step of whatever child is running. Cheap and reentrant; call it once
  * per frame from uc_frame(). */
 void uc_scm_tick(void);

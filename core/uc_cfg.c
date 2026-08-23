@@ -58,6 +58,7 @@ static const UcSettingDef kDefs[] = {
 { "workbench.tree.indent", UC_T_INT, "10", 0, "Explorer indentation per level, px.", 4, 32 },
 { "breadcrumbs.enabled", UC_T_BOOL, "true", 0, "Show the breadcrumb bar.", 0, 0 },
 { "scm.diffDecorations", UC_T_ENUM, "all", "all|gutter|overview|none", "Where to mark lines changed since the last commit.", 0, 0 },
+{ "diffEditor.renderSideBySide", UC_T_BOOL, "true", 0, "Show the diff view as two columns rather than inline.", 0, 0 },
 { "terminal.integrated.fontSize", UC_T_INT, "13", 0, "Terminal font size.", 8, 32 },
 { "terminal.integrated.scrollback", UC_T_INT, "400", 0, "Terminal scrollback lines.", 50, 2000 },
 { "lsp.enabled", UC_T_BOOL, "true", 0, "Use language servers where one is configured.", 0, 0 },

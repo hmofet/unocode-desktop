@@ -53,6 +53,25 @@ enum {
 int uc_diff_lines(const char *a, int alen, const char *b, int blen,
                   unsigned char *flags, int nflags, int *added, int *removed);
 
+/* One contiguous run of change: `an` baseline lines starting at `a0` became
+ * `bn` current lines starting at `b0`.  Either length may be 0 - a pure
+ * insertion has an == 0, a pure deletion bn == 0 - and both are never 0 at
+ * once.  Line numbers are 0-BASED here; a unified-diff header is 1-based and
+ * the conversion belongs to whoever writes one.
+ *
+ * Runs are NOT merged when they are close together, the way `git diff` merges
+ * hunks that share context. This is what "stage this hunk" acts on, so the
+ * granularity the user is offered is the granularity of the actual change,
+ * not of a formatting convention. */
+typedef struct { int a0, an, b0, bn; } UcDiffHunk;
+
+/* Fill `out` with up to `cap` hunks and return HOW MANY THERE ARE, which may
+ * be more than `cap` - so a caller that cares can tell the difference between
+ * "twelve hunks" and "twelve and I ran out of room". Returns -1 if the inputs
+ * could not be diffed at all, which is not the same as 0 (no changes). */
+int uc_diff_hunks(const char *a, int alen, const char *b, int blen,
+                  UcDiffHunk *out, int cap);
+
 /* How many lines a buffer holds: one more than the newlines in it.  That is
  * uc_line_count()'s rule and matching it is the point - a file ending in '\n'
  * gets an empty last line on BOTH sides of the diff, where the two match each

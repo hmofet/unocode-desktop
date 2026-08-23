@@ -477,6 +477,13 @@ typedef struct {
      * server's document version, and the cheap "has this changed since I last
      * looked" test for anything else that watches a buffer. */
     unsigned rev;
+    /* The diff view (UCD-30), which is a MODE on this editor rather than a
+     * second document - see uc_dv.c.  Its scroll is in aligned ROWS and not in
+     * lines, because a row can be a line of the baseline, a line of the buffer,
+     * or a gap on one side. */
+    unsigned char diff_view;
+    int   dv_scroll;
+    short dv_sel;             /* the hunk the actions act on                 */
 } UcDoc;
 
 int     uc_doc_count(void);
@@ -594,6 +601,16 @@ typedef struct { int x, y, w, h; } UcRect;
 
 void uc_edit_draw(UcRect r, UcDoc *d, int focused);
 int  uc_edit_event(UcRect r, UcDoc *d, const unoui_event *e);
+
+/* The diff view (UCD-30).  uc_edit_draw/uc_edit_event hand over to these when
+ * d->diff_view is set; see uc_dv.c. */
+void uc_dv_draw(UcRect r, UcDoc *d, int focused);
+int  uc_dv_event(UcRect r, UcDoc *d, const unoui_event *e);
+int  uc_dv_hunks(UcDoc *d);
+int  uc_dv_rows(UcDoc *d);
+int  uc_dv_stage_hunk(UcDoc *d, int hunk);
+int  uc_dv_revert_hunk(UcDoc *d, int hunk);
+void uc_dv_go(UcDoc *d, int delta);
 int  uc_edit_key(UcDoc *d, int key, int mods);
 int  uc_edit_char(UcDoc *d, int ch);
 void uc_edit_reveal(UcRect r, UcDoc *d);

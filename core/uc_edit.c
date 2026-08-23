@@ -529,6 +529,10 @@ void uc_edit_draw(UcRect r, UcDoc *d, int focused)
     const char *wsmode;
 
     sc_check();
+    /* The diff view is a MODE on this editor (UCD-30), so the fork is here
+     * rather than at the caller: everything that paints an editor - both
+     * groups, the headless shot - gets it without knowing about it. */
+    if (d && d->diff_view) { uc_dv_draw(r, d, focused); return; }
     fb_fill_rect(r.x, r.y, r.w, r.h, bg);
     if (!d) {
         /* an empty editor group: VS Code shows its keyboard cheat sheet here */
@@ -822,6 +826,7 @@ int uc_edit_event(UcRect r, UcDoc *d, const unoui_event *e)
 {
     EdLayout L;
     if (!d) return 0;
+    if (d->diff_view) return uc_dv_event(r, d, e);
     L = ed_layout(r, d);
     if (e->kind == UI_EV_WHEEL) {
         d->scroll_line += e->wheel * 3;
