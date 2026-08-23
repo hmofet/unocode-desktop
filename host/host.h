@@ -93,6 +93,12 @@ void host_state_dir(const char *home);            /* where WINDOW.STA lives  */
 void host_secret_dir(const char *home);           /* where SECRETS.DAT lives
                                                      (host_secret.c, UCD-48) */
 void host_title_update(struct SDL_Window *win);   /* file - folder, + dirty  */
+void host_icon_set(struct SDL_Window *win);       /* the embedded app icon   */
+/* Repaint the NATIVE window frame in the active theme's colours.  Cheap and
+ * idempotent - it compares against what it last pushed - so the frame loop
+ * calls it unconditionally and a theme change is picked up without anyone
+ * having to notify us. */
+void host_chrome_update(struct SDL_Window *win);
 void host_cursors_init(void);
 void host_cursor_update(int x, int y);            /* canvas pixels           */
 void host_geom_defaults(HostGeom *g);

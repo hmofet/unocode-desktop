@@ -696,6 +696,20 @@ int uc_host_cursor_at(int x, int y)
     return UC_CUR_ARROW;
 }
 
+/* The window frame's colours.  titleBar.activeBackground and .activeForeground
+ * have been parsed out of every theme since uc_theme.c was written and, until
+ * a host existed that owned a real title bar, nothing ever painted with them -
+ * on pc64 the shell draws the frame and uses its own palette.  A hosted build
+ * hands them to the compositor instead, which is why a theme change recolours
+ * the OS caption and not just the canvas. */
+int uc_host_chrome(unsigned *bg, unsigned *fg)
+{
+    UcTheme *t = uc_theme_active();
+    if (bg) *bg = (unsigned)uc_col(UC_C_TITLE_BG);
+    if (fg) *fg = (unsigned)uc_col(UC_C_TITLE_FG);
+    return t && t->dark ? 1 : 0;
+}
+
 int uc_host_tab_count(void) { return uc_doc_count(); }
 
 int uc_host_tab_info(int i, int *vol, char *dir, int dcap, char *name, int ncap)

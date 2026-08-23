@@ -5,6 +5,7 @@
 *.sh    text eol=lf
 *.c     text eol=lf
 *.h     text eol=lf
+*.m     text eol=lf
 *.py    text eol=lf
 *.md    text eol=lf
 
@@ -21,3 +22,11 @@
 *.png   binary
 *.ttf   binary
 *.dmg   binary
+# The generated icon forms. A CRLF-mangled .ico does not fail to build - it
+# links, and Explorer silently draws the default icon instead.
+*.ico   binary
+*.icns  binary
+
+# Windows resource scripts are compiled by mingw's windres on Linux, so they
+# want LF like the C does.
+*.rc    text eol=lf

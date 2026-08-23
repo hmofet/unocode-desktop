@@ -31,7 +31,15 @@ FB="$U/pc64/fb.c $U/pc64/pc64_font.c"
 HOST="host/main.c host/host_fs.c host/host_shell.c host/host_clip.c \
       host/host_win.c host/host_dialog.c host/host_pick_win.c \
       host/host_pick_unix.c host/host_net.c host/host_secret.c \
-      host/host_proc.c"
+      host/host_proc.c host/host_icon.c"
+
+# The single exception to "every source compiles on every platform", and the
+# reason it is an exception rather than a leak: host_chrome_mac.m is
+# Objective-C, and there is no Objective-C compiler in the mingw cross
+# toolchain or on the Linux build host, so no #ifdef can save it.  It is named
+# HERE rather than inside build-mac.sh so that the compile list still lives in
+# exactly one file - which is the whole point of this one.
+HOST_MAC="host/host_chrome_mac.m"
 
 # TLS.  BearSSL comes out of the submodule and so does the trust store, which
 # is the point: tls_ca.c is generated, self-contained and includes only

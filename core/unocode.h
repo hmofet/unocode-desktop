@@ -1052,6 +1052,11 @@ int  uc_host_tab_count(void);
  * for an untitled editor, which has nowhere to be restored from. */
 int  uc_host_tab_info(int i, int *vol, char *dir, int dcap,
                       char *name, int ncap);
+/* What the OS should paint its window frame in: the active theme's
+ * titleBar.activeBackground / .activeForeground, and 1 if the theme is a dark
+ * one.  A host cannot read this for itself without taking UcTheme - and with
+ * it the whole of this header - into a file whose entire design is not to. */
+int  uc_host_chrome(unsigned *bg, unsigned *fg);
 int  uc_edit_over_text(UcRect r, int x, int y);   /* the I-beam region */
 
 /* small string helpers every file wants */

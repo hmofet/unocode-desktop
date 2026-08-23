@@ -1,0 +1,54 @@
+/* ===========================================================================
+ * unocode.rc - the Windows executable's resources.
+ *
+ * Two things live here and both are things Explorer reads without ever running
+ * the program: the icon it draws in the taskbar, on the desktop and in the
+ * Open With list, and the version block its Properties panel shows.  Neither
+ * has anything to do with SDL_SetWindowIcon, which only dresses the window
+ * once the process is already up - an executable with no ICON resource shows
+ * the generic one everywhere the process is not running, which is most of the
+ * places a user meets it.
+ *
+ * Compiled by build.sh --windows with windres and linked in as an object.
+ * ======================================================================== */
+
+/* Resource id 1: Windows uses the LOWEST-numbered icon as the application
+ * icon, so this must stay 1 if anything else is ever added. */
+1 ICON "unocode.ico"
+
+#include <winver.h>
+
+#define UC_VER_MAJOR 0
+#define UC_VER_MINOR 1
+#define UC_VER_PATCH 0
+
+VS_VERSION_INFO VERSIONINFO
+  FILEVERSION    UC_VER_MAJOR,UC_VER_MINOR,UC_VER_PATCH,0
+  PRODUCTVERSION UC_VER_MAJOR,UC_VER_MINOR,UC_VER_PATCH,0
+  FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+  FILEFLAGS      0
+  FILEOS         VOS_NT_WINDOWS32
+  FILETYPE       VFT_APP
+  FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    /* 0409 = en-US, 04B0 = Unicode.  The pair has to match the Translation
+     * value below or the Properties panel shows nothing at all. */
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName",      "Arin Bakht"
+      VALUE "FileDescription",  "UnoCode"
+      VALUE "FileVersion",      "0.1.0.0"
+      VALUE "InternalName",     "unocode"
+      VALUE "LegalCopyright",   "Licensed under the MPL-2.0"
+      VALUE "OriginalFilename", "unocode.exe"
+      VALUE "ProductName",      "UnoCode"
+      VALUE "ProductVersion",   "0.1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 0x4B0
+  END
+END

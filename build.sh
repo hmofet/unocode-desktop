@@ -93,9 +93,14 @@ build_windows() {
     # shellcheck disable=SC2086
     bearssl_archive build/bearssl-win.a x86_64-w64-mingw32-gcc \
         x86_64-w64-mingw32-ar
+    # The icon and version block, as a linkable object.  -I is needed because
+    # the .rc names unocode.ico relatively and windres resolves that against
+    # its include path, not against the .rc's own directory.
+    x86_64-w64-mingw32-windres -I packaging/icon \
+        packaging/icon/unocode.rc -O coff -o build/win/unocode.res.o
     x86_64-w64-mingw32-gcc -O2 -g $WARN $DEFS $INC \
         -I"$T/include/SDL2" -Dmain=SDL_main \
-        $HOST $UC $UNOUI $UNOJS $FB $TLS \
+        $HOST $UC $UNOUI $UNOJS $FB $TLS build/win/unocode.res.o \
         -o build/win/unocode.exe build/bearssl-win.a \
         -L"$T/lib" -lmingw32 -lSDL2main -lSDL2 -mwindows -lm -lole32 -luuid \
         -lws2_32 -lbcrypt -lcrypt32

@@ -99,7 +99,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 # shellcheck disable=SC2086
 clang -O2 -g -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 \
       $WARN $DEFS $INC -F"$SDL_DIR" -I"$FW/Headers" \
-      $HOST $UC $UNOUI $UNOJS $FB $TLS $BSSL \
+      $HOST $HOST_MAC $UC $UNOUI $UNOJS $FB $TLS $BSSL \
       -o "$APP/Contents/MacOS/UnoCode" \
       -F"$SDL_DIR" -framework SDL2 \
       -framework AppKit -framework Foundation -lobjc \
@@ -118,6 +118,10 @@ cp "$U/pc64/fonts/ChiKareGo2.ttf" "$R/CHICAGO.TTF"
 rm -rf "$R/EXT" && mkdir -p "$R/EXT"
 cp -r core/ext/. "$R/EXT/"
 
+# The icon goes beside res/, not inside it: CFBundleIconFile is resolved
+# against Contents/Resources itself.
+cp packaging/icon/unocode.icns "$APP/Contents/Resources/UnoCode.icns"
+
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -130,8 +134,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundlePackageType</key>       <string>APPL</string>
   <key>CFBundleExecutable</key>        <string>UnoCode</string>
+  <key>CFBundleIconFile</key>          <string>UnoCode</string>
   <key>LSMinimumSystemVersion</key>    <string>11.0</string>
   <key>NSHighResolutionCapable</key>   <true/>
+  <!-- Without this the app is forced into light Aqua on a dark Mac and
+       host_chrome_mac.m's appearance is overridden before it is read. -->
+  <key>NSRequiresAquaSystemAppearance</key> <false/>
 </dict></plist>
 PLIST
 

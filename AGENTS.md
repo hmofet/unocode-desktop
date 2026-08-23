@@ -242,6 +242,14 @@ Two things learned photographing UCD-29's gutter:
   `.gitattributes` pins `.sh/.c/.h/.py/.md` to LF.
 - **`mba` has no Developer ID**, only an Apple Development identity: it signs
   but cannot notarize or distribute (UCD-32).
+- **`--set workbench.colorTheme=X` does nothing**, silently. `uc_cfg_override`
+  writes the value into the user layer and stops there; the only call that
+  turns that key into a selected theme runs inside `boot_app()`, which is
+  already finished by the time `apply_overrides()` runs. The editor comes up in
+  the default theme and the flag reports no error. To boot into a given theme,
+  write `%APPDATA%\UnoCode\UNOCODE\SETTINGS.JSN` (`~/.unocode/...` elsewhere)
+  before launching. Any other setting whose effect is applied once at boot has
+  the same hole.
 
 ## 7. Commit hygiene
 

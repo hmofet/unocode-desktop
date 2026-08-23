@@ -865,6 +865,7 @@ int main(int argc, char **argv)
                            SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                            (G.maximized ? SDL_WINDOW_MAXIMIZED : 0));
     if (!win) { fprintf(stderr, "SDL window: %s\n", SDL_GetError()); return 1; }
+    host_icon_set(win);                 /* before anything is on screen      */
     SDL_SetWindowMinimumSize(win, 700, 460);            /* the app's own min */
     /* Drop events are NOT on by default in SDL2 - asking for them is what
      * makes UCD-19 arrive at all, and the absence looks exactly like a
@@ -888,6 +889,10 @@ int main(int argc, char **argv)
     host_clip_init();
     host_cursors_init();
     host_title_update(win);
+    /* AFTER boot_app(): the theme is not chosen until settings are read, and
+     * asking before that paints the frame in the default theme's colours and
+     * then leaves it there until something else changes. */
+    host_chrome_update(win);
     host_recent_add(host_dialog_root());
     SDL_StartTextInput();
 
@@ -994,6 +999,7 @@ int main(int argc, char **argv)
 
         if (host_take_dirty()) {
             host_title_update(win);      /* the dirty marker changes with it */
+            host_chrome_update(win);     /* and the frame, if the theme did  */
             render_frame();
             SDL_UpdateTexture(tex, 0, fb, uno_fb_w * (int)sizeof(fb_px));
             SDL_RenderClear(ren);

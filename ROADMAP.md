@@ -1058,6 +1058,36 @@ pulling a fast-forward and pushing to a real bare remote.
 These do not change what the editor can do, and every one of them blocks release
 on at least one store.
 
+### UCD-52: the application icon, and a window frame in the theme's colours
+**Status:** done (this branch) · **Size:** S
+
+There was no icon anywhere - not in the exe, not in the bundle, not on the
+window - so every store listing and every taskbar showed a default. And the
+window wore the OS's own caption colours, which put a light Windows title bar
+on top of a dark editor.
+
+`packaging/icon/make-icons.py` is now the single source for all of it: one
+description of the art, from which the `.ico`, the `.icns`, the hicolor PNGs
+and the embedded `SDL_SetWindowIcon` surface are all derived, so they cannot
+drift the way five hand-exports do.
+
+The frame is painted from `titleBar.activeBackground` and
+`.activeForeground` - keys every theme here has always carried and nothing had
+ever painted with, because on pc64 the shell owns the frame. Windows gets the
+real thing through DWM (dark mode, caption, text and border); macOS gets the
+matching system appearance, which is as fine-grained as Cocoa allows without
+drawing your own title bar; X11 gets `_GTK_THEME_VARIANT`, which the
+GTK-based window managers honour and everything else ignores.
+
+**Deliberately not a custom-drawn title bar.** That is how VS Code gets its
+menu into the caption, and it costs the snap-layouts flyout, the system menu,
+the drag and double-click semantics, and the accessibility of the window
+buttons - which is the wrong trade to make immediately before UCD-37.
+
+- **Done when:** the exe shows its icon in Explorer with the process not
+  running, and the caption tracks a theme change. Both verified on Windows 11
+  against Dark+ (`#3C3C3C`) and Light+ (`#DDDDDD`).
+
 ### UCD-32: macOS app bundle, notarization and hardened runtime
 **Status:** partly done (UB2 builds; see `build-mac.sh`) · **Size:** M
 
