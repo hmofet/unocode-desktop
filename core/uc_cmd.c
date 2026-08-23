@@ -1164,6 +1164,12 @@ static void c_quickopen(void)  { uc_quick_open(UC_Q_FILE); }
 static void c_gotoline(void)   { uc_quick_open(UC_Q_LINE); }
 static void c_gotosymbol(void) { uc_quick_open(UC_Q_SYMBOL); }
 static void c_split(void)      { uc_group_split(); }
+/* F6 and Shift+F6 (UCD-37a).  The first thing a keyboard-only user reaches
+ * for, and until now the workbench had nothing bound to it - the activity bar
+ * and status bar could not be reached from the keyboard on any key. */
+static void c_focus_next_part(void) { uc_focus_next(1); }
+static void c_focus_prev_part(void) { uc_focus_next(-1); }
+
 static void c_focus_group1(void) { uc_group_focus(0); }
 static void c_focus_group2(void) { uc_group_focus(1); }
 static void c_unsplit(void)
@@ -1519,6 +1525,8 @@ void uc_cmd_init(void)
     reg("workbench.action.replaceInFiles", "Edit", "Replace All in Files",
         uc_search_replace_all);
     reg("workbench.action.splitEditor", "View", "Split Editor", c_split);
+    reg("workbench.action.focusNextPart", "View", "Focus Next Part", c_focus_next_part);
+    reg("workbench.action.focusPreviousPart", "View", "Focus Previous Part", c_focus_prev_part);
     reg("workbench.action.focusFirstEditorGroup", "View", "Focus First Editor Group", c_focus_group1);
     reg("workbench.action.focusSecondEditorGroup", "View", "Focus Second Editor Group", c_focus_group2);
     reg("workbench.action.joinAllGroups", "View", "Join Editor Groups", c_unsplit);
@@ -1582,6 +1590,14 @@ void uc_cmd_init(void)
     bind("ctrl+g", "workbench.action.gotoLine", 0);
     bind("ctrl+shift+o", "workbench.action.gotoSymbol", 0);
     bind("ctrl+\\", "workbench.action.splitEditor", 0);
+    bind("f6", "workbench.action.focusNextPart", 0);
+    /* VS Code puts this on Shift+F6, and we CANNOT: the module's key hook is
+     * uc_key_hook(uni, scan, ctrl) and a hosted build's function keys arrive
+     * through it carrying ctrl and nothing else, so a shift+f<n> binding would
+     * register, look right in the keymap, and never once fire. Ctrl+F6 is
+     * deliverable today. See AGENTS.md; widening that hook is an upstream ABI
+     * change to UnoUuiApp, not a keymap edit. */
+    bind("ctrl+f6", "workbench.action.focusPreviousPart", 0);
     bind("ctrl+1", "workbench.action.focusFirstEditorGroup", 0);
     bind("ctrl+2", "workbench.action.focusSecondEditorGroup", 0);
     bind("ctrl+z", "undo", "editorTextFocus");

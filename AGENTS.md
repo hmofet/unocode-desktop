@@ -242,6 +242,19 @@ Two things learned photographing UCD-29's gutter:
   `.gitattributes` pins `.sh/.c/.h/.py/.md` to LF.
 - **`mba` has no Developer ID**, only an Apple Development identity: it signs
   but cannot notarize or distribute (UCD-32).
+- **A hosted build's function keys carry CTRL AND NOTHING ELSE.** The module
+  hook is `uc_key_hook(uni, scan, ctrl)`, and `main.c` calls it for F1..F12 with
+  only `KMOD_CTRL` folded in - shift is dropped on the floor. So a
+  `shift+f<n>` binding registers, appears in the keymap, and can never fire.
+  That is why UCD-37a put Focus Previous Part on **Ctrl+F6** where VS Code uses
+  Shift+F6. Widening it is an upstream ABI change to `UnoUuiApp`, not a keymap
+  edit.
+- **A focus ring drawn in `focusBorder` can be invisible.** Dark+ sets
+  `focusBorder` to `#007FD4` and `statusBar.background` to `#007ACC`: the ring
+  around a focused status-bar item drew all 108 of its pixels correctly and
+  could not be seen. `focus_ring()` in `uc_view.c` now takes the colour it sits
+  on and falls back to black or white when the theme's is too close. Anything
+  else that draws focus indication has to do the same.
 - **`--set workbench.colorTheme=X` does nothing**, silently. `uc_cfg_override`
   writes the value into the user layer and stops there; the only call that
   turns that key into a selected theme runs inside `boot_app()`, which is

@@ -232,6 +232,39 @@ utf8_test() {
 # The one claim a screenshot cannot check: that what was typed reached the
 # buffer and that saving put those same bytes back on disk.  --type and --save
 # are the headless hands that make it checkable.
+# ---- UCD-37a: every part reachable from the keyboard -----------------------
+# Asserts the NAMES F6 lands on, not the number of presses. A cycle that visits
+# the editor five times and a cycle that visits five distinct parts both return
+# to the start in five presses, and only one of them is F6 working.
+parts_gate() {
+    rm -rf build/parts && mkdir -p build/parts/ws
+    printf 'int main(void) { return 0; }\n' > build/parts/ws/HELLO.C
+    ( cd build/parts/ws && ../../../build/unocode \
+        --parts --shot ../parts.ppm . ) > build/parts/out.txt 2>&1
+    $PY - build/parts/out.txt <<'EOF'
+import sys
+lines = [l.strip() for l in open(sys.argv[1]) if l.startswith('parts:')]
+fwd = [l.split('-> ')[1] for l in lines if 'F6 ->' in l and 'ctrl' not in l]
+back = [l.split('-> ')[1] for l in lines if 'ctrl+F6 ->' in l]
+assert lines and lines[0].endswith('Editor'), "should start in the editor: %r" % lines[:1]
+
+# The panel is hidden in this workspace, so it is correctly NOT visited - a
+# part that cannot be seen is not a part F6 should land on. Everything else
+# must appear, and each exactly once before the cycle closes.
+cycle = fwd[:fwd.index('Editor') + 1] if 'Editor' in fwd else fwd
+assert len(cycle) == len(set(cycle)), "F6 visited a part twice: %r" % cycle
+for want in ('Status Bar', 'Activity Bar', 'Side Bar', 'Editor'):
+    assert want in cycle, "F6 never reached the %s: %r" % (want, cycle)
+assert 'Panel' not in cycle, "F6 focused a hidden panel: %r" % cycle
+
+# and back the other way, which must retrace the forward order in reverse
+assert back[:3] == list(reversed(cycle))[1:4], \
+    "ctrl+F6 did not retrace F6: forward %r, back %r" % (cycle, back)
+print("parts: F6 reaches %d parts (%s) and ctrl+F6 retraces them; "
+      "the hidden panel is skipped" % (len(cycle), ', '.join(cycle)))
+EOF
+}
+
 utf8_gate() {
     rm -rf build/u8 && mkdir -p build/u8/ws
     printf 'first line\n' > build/u8/ws/MIXED.TXT
@@ -876,6 +909,7 @@ case "${1:-}" in
                edit_test; gram_test ;;
     --gate)    core_test; build_native; utf8_test; fs_test; clip_test
                dialog_test; secret_test; net_test; http_test; gate; utf8_gate
+               parts_gate
                lsp_test; sug_test; hov_test; nav_test; edit_test
                gram_test ;;
     *)         build_native ;;

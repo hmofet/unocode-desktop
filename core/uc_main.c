@@ -219,6 +219,55 @@ void uc_focus(int what)
     uc_ctx_refresh();
 }
 
+/* ---- moving focus between parts (UCD-37a) ---------------------------------
+ * F6 is the first thing a keyboard-only user reaches for, and it did not
+ * exist: every part was reachable only by its own command or by a click, and
+ * two parts - the activity bar and the status bar - were not reachable at all.
+ */
+
+/* The walk order IS the screen order, left to right and then down, so that
+ * "next" means what it looks like it means. */
+static const unsigned char kPartOrder[] = {
+    UC_F_ACTIVITY, UC_F_SIDEBAR, UC_F_EDITOR, UC_F_PANEL, UC_F_STATUS
+};
+
+static int part_visible(int part)
+{
+    switch (part) {
+    case UC_F_SIDEBAR: return UC.sidebar_visible;
+    case UC_F_PANEL:   return UC.panel_visible;
+    default:           return 1;    /* activity, editor and status are always up */
+    }
+}
+
+void uc_focus_next(int dir)
+{
+    int n = (int)(sizeof kPartOrder / sizeof kPartOrder[0]);
+    int at = 0, i, step;
+
+    for (i = 0; i < n; i++) if (kPartOrder[i] == UC.focus) { at = i; break; }
+    step = dir < 0 ? -1 : 1;
+    /* At most n hops, so a workbench with everything hidden still terminates
+     * rather than spinning looking for a part to land on. */
+    for (i = 0; i < n; i++) {
+        at = (at + step + n) % n;
+        if (part_visible(kPartOrder[at])) break;
+    }
+    uc_focus(kPartOrder[at]);
+    uc_repaint();
+}
+
+const char *uc_focus_part_name(void)
+{
+    switch (UC.focus) {
+    case UC_F_ACTIVITY: return "Activity Bar";
+    case UC_F_SIDEBAR:  return "Side Bar";
+    case UC_F_PANEL:    return "Panel";
+    case UC_F_STATUS:   return "Status Bar";
+    default:            return "Editor";
+    }
+}
+
 /* Ctrl+Shift+E and Ctrl+` are three-state, as they are in VS Code: show it,
  * then FOCUS it, then hide it.  A plain two-state toggle means the second
  * press of "show the terminal" hides the terminal you were about to type in -
@@ -421,6 +470,8 @@ static int route_key(int key, int mods)
     }
     if (UC.focus == UC_F_SIDEBAR && uc_sidebar_key(key, mods, 0)) return 1;
     if (UC.focus == UC_F_PANEL && uc_panel_key(key, mods, 0)) return 1;
+    if (UC.focus == UC_F_ACTIVITY && uc_activity_key(key, mods)) return 1;
+    if (UC.focus == UC_F_STATUS && uc_status_key(key, mods)) return 1;
     if (UC.focus == UC_F_EDITOR && d) {
         if (uc_edit_key(d, key, mods)) { uc_edit_reveal(UC.editor, d); return 1; }
     }

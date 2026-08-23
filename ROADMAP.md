@@ -1177,7 +1177,7 @@ worth nothing, so reachability comes before the screen reader that would
 describe it.
 
 ### UCD-37a: keyboard reachability, and a focus model worth announcing
-**Status:** claimed (2026-08-23) · **Size:** M
+**Status:** done (this branch) · **Size:** M
 
 `focusNextPart`/`focusPreviousPart` on F6/Shift+F6, the activity bar and status
 bar as focusable parts, and a visible focus ring on whatever holds focus. Every
@@ -1185,7 +1185,24 @@ part reachable, in a defined order, without a mouse - and a single place that
 can answer "what has focus and what is it called", which UCD-37b needs.
 
 - **Done when:** F6 walks every part in order and back, each showing focus, and
-  the headless `--keys` harness can drive a full circuit.
+  the headless `--keys` harness can drive a full circuit. **Met**: `parts_gate`
+  in `build.sh` asserts the NAMES F6 lands on, and `--keys F` parks focus for a
+  screenshot.
+
+Two things it turned up, both now in AGENTS.md:
+
+- **Shift+F6 is undeliverable.** A hosted build's function keys reach the
+  module carrying ctrl and nothing else, so VS Code's binding would have
+  registered and never fired. It is on **Ctrl+F6**.
+- **A focus ring in `focusBorder` was invisible on the status bar.** Dark+ puts
+  `focusBorder` at `#007FD4` and the status bar at `#007ACC`. `focus_ring()`
+  now takes the colour behind it and falls back to black or white.
+
+It also replaced the status bar's click handling. That was a chain of
+remembered x-ranges which had already been wrong once - the comment there
+records it sending every click on the error count to the Explorer. The draw now
+records what it placed and where, and the keyboard and the mouse read the same
+table, so there is no ordering left to get wrong.
 
 ### UCD-37b: the announcement seam, and Windows screen-reader output
 **Status:** open · **Size:** L · **Depends:** UCD-37a

@@ -24,7 +24,9 @@
  *   unocode --shot <out.ppm>   headless: render the workbench, write a PPM,
  *                              exit - the CI eye that needs no display
  *   unocode --type <text>      headless: feed <text> in as typing first
- *   unocode --keys <LRUDHEBX>  headless: navigation keys, after --type
+ *   unocode --keys <LRUDHEBXNFf>  headless: navigation keys, after --type
+ *   unocode --parts            headless: walk F6 round the workbench, naming
+ *                              each part it lands on (UCD-37a)
  *   unocode --save             headless: save the active editor after --type
  *   unocode --lsp <ms>         headless: run real frames for <ms> before and
  *                              after the typing, then print what the language
@@ -77,6 +79,7 @@ static const UnoUuiApp *APP;
 extern const UnoUuiApp *uno_app_main(void *reserved);
 extern const struct unoui_theme *pc64_shell_theme(void);   /* host_shell.c */
 extern int uc_doc_open(int vol, const char *dir, const char *name);
+extern const char *uc_focus_part_name(void);       /* UCD-37a, --parts */
 extern void uc_open_folder(int vol, const char *dir);
 
 /* UcDoc is an anonymous struct in unocode.h, which is subsystem-internal and
@@ -149,6 +152,7 @@ extern int  uc_host_save_all(void);
 static const char *g_open_file;    /* --open, resolved after the app is up */
 static const char *g_type_text;    /* --type, fed in as character events   */
 static const char *g_keys;         /* --keys, navigation keys after --type */
+static int g_parts;                /* --parts, the F6 circuit (UCD-37a)    */
 static int         g_do_save;      /* --save, after --type                 */
 /* --lsp <ms>: run the frame loop for this long before and after the typing,
  * then print what the language-server client did.  A server is a CHILD PROCESS
@@ -570,12 +574,42 @@ static void press_keys(const char *keys)
         case 'E': k = UI_KEY_END;       break;
         case 'B': k = UI_KEY_BACKSPACE; break;
         case 'X': k = UI_KEY_DELETE;    break;
+        case 'N': k = UI_KEY_ENTER;     break;
+        /* F6 and Ctrl+F6 (UCD-37a).  These do NOT ride the canvas event road
+         * the rest of this loop uses - function keys reach the module through
+         * APP->key(), the same way Ctrl chords do - so they are dispatched
+         * here rather than turned into a UI_EV_KEY that nothing would read.
+         * 0x0B is K_F1 as an EFI scan code, spelled the way line ~356 does. */
+        case 'F': if (APP->key) APP->key(0, 0x0B + 5, 0); continue;
+        case 'f': if (APP->key) APP->key(0, 0x0B + 5, 1); continue;
         default:  continue;
         }
         memset(&e, 0, sizeof e);
         e.kind = UI_EV_KEY;
         e.key  = k;
         feed(&e);
+    }
+}
+
+/* --parts: press F6 round the whole workbench and name what it lands on, then
+ * come back the other way with Ctrl+F6 (UCD-37a).
+ *
+ * Naming each part rather than counting presses: a cycle that visits the same
+ * place twice and a cycle that visits five distinct places both take five
+ * presses to return to the start, and only one of them is F6 working. */
+static void parts_walk(void)
+{
+    int i;
+    const char *first = uc_focus_part_name();
+    printf("parts: start %s\n", first);
+    for (i = 0; i < 8; i++) {
+        if (APP->key) APP->key(0, 0x0B + 5, 0);        /* F6 */
+        printf("parts: F6 -> %s\n", uc_focus_part_name());
+        if (!strcmp(uc_focus_part_name(), first) && i) break;
+    }
+    for (i = 0; i < 3; i++) {
+        if (APP->key) APP->key(0, 0x0B + 5, 1);        /* Ctrl+F6 */
+        printf("parts: ctrl+F6 -> %s\n", uc_focus_part_name());
     }
 }
 
@@ -749,6 +783,10 @@ static int shot_mode(const char *out)
     if (g_lsp_ms) { uc_lsp_trace_on(); lsp_settle(g_lsp_ms); }  /* start, init, didOpen */
     if (g_type_text) { type_text(g_type_text); host_mark_dirty(); }
     if (g_keys)      { press_keys(g_keys);    host_mark_dirty(); }
+    /* After render_frame(), like the other hands: uc_status_draw is what
+     * records the status bar's items, so a --parts run before the first paint
+     * would walk a status bar that has no items yet. */
+    if (g_parts)     { parts_walk();          host_mark_dirty(); }
     if (g_lsp_ms) lsp_settle(g_lsp_ms);       /* the debounce, then didChange */
     if (g_do_save) {
         void *d = uc_doc_active();
@@ -854,6 +892,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--open") && i + 1 < argc) g_open_file = argv[++i];
         else if (!strcmp(argv[i], "--type") && i + 1 < argc) g_type_text = argv[++i];
         else if (!strcmp(argv[i], "--keys") && i + 1 < argc) g_keys = argv[++i];
+        else if (!strcmp(argv[i], "--parts")) g_parts = 1;
         else if (!strcmp(argv[i], "--save")) g_do_save = 1;
         else if (!strcmp(argv[i], "--lsp") && i + 1 < argc) g_lsp_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--suggest")) g_suggest = 1;

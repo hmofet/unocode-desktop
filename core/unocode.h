@@ -1009,7 +1009,14 @@ typedef struct {
     unsigned long frame;
 } UcWorkbench;
 
-enum { UC_F_EDITOR = 0, UC_F_SIDEBAR, UC_F_PANEL };
+/* The focusable PARTS of the workbench, in the order F6 walks them, which is
+ * the order they appear on screen.  UC_F_EDITOR stays 0 because it is the
+ * resting place and everything that gives up focus returns here.
+ *
+ * The activity bar and the status bar were unreachable from the keyboard
+ * entirely until UCD-37a - they were drawn and clicked and nothing else. */
+enum { UC_F_EDITOR = 0, UC_F_SIDEBAR, UC_F_PANEL, UC_F_ACTIVITY, UC_F_STATUS,
+       UC_F_N };
 enum { UC_DRAG_NONE = 0, UC_DRAG_SIDEBAR, UC_DRAG_PANEL, UC_DRAG_TEXT,
        UC_DRAG_MINIMAP, UC_DRAG_VSCROLL, UC_DRAG_BOX };
 
@@ -1018,6 +1025,20 @@ extern UcWorkbench UC;
 void uc_layout(void);
 void uc_repaint(void);
 void uc_focus(int what);
+/* Move focus to the next (dir=+1) or previous (dir=-1) VISIBLE part, wrapping.
+ * A hidden side bar or panel is skipped rather than focused invisibly, which
+ * is the difference between F6 cycling and F6 appearing to do nothing. */
+void uc_focus_next(int dir);
+/* What has focus, as a name.  The accessibility work in UCD-37b needs exactly
+ * one place that can answer this, and a screen reader announcing "Side Bar"
+ * needs the same string the user would call it. */
+const char *uc_focus_part_name(void);
+/* Keys for the two parts that had no keyboard handling at all before UCD-37a.
+ * Same shape as uc_sidebar_key/uc_panel_key: 1 if the key was consumed. */
+int  uc_activity_key(int key, int mods);
+int  uc_status_key(int key, int mods);
+/* The focused status-bar item's name, or "" when the bar is not focused. */
+const char *uc_status_focus_name(void);
 void uc_open_folder(int vol, const char *dir);
 int  uc_path_join(char *out, int cap, const char *dir, const char *name);
 int  uc_read_file(int vol, const char *path, char **out, long *len);
