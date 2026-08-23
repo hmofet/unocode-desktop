@@ -242,6 +242,14 @@ Two things learned photographing UCD-29's gutter:
   `.gitattributes` pins `.sh/.c/.h/.py/.md` to LF.
 - **`mba` has no Developer ID**, only an Apple Development identity: it signs
   but cannot notarize or distribute (UCD-32).
+- **The workbench chrome is NOT drawn in any of the fonts this build ships.**
+  `fb_text()` falls through to fb.c's built-in **8x8 fixed-pitch bitmap** font
+  whenever no provider is registered, and the only `uno_font_use()` call in the
+  tree is in `pc64_uui.c` - the pc64 shell, which the desktop replaces. So
+  `g_active` is -1 for the life of the process. Only document text uses a TTF,
+  because the editor asks for `MONO.TTF` by slot. If you are looking at chrome
+  and reasoning about anti-aliasing, hinting or font size, you are reasoning
+  about the wrong renderer. See UCD-54.
 - **A hosted build's function keys carry CTRL AND NOTHING ELSE.** The module
   hook is `uc_key_hook(uni, scan, ctrl)`, and `main.c` calls it for F1..F12 with
   only `KMOD_CTRL` folded in - shift is dropped on the floor. So a

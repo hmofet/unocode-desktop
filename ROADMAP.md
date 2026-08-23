@@ -1117,6 +1117,78 @@ ClearType. Hinting is not a thing to grow inside that font module.
 - **Done when:** chromatic pixels in a text region are 0.0%, and the smeared
   share measurably drops. Both verified on Windows 11 at 13px.
 
+### UCD-54: the UI is drawn in the built-in 8x8 bitmap font
+**Status:** open · **Size:** M
+
+**Every label in the workbench chrome** - the side bar, tabs, breadcrumbs, the
+activity bar, the status bar - is rendered by `fb_glyph()`, fb.c's built-in
+**8x8 fixed-pitch bitmap font**. Not a TTF. Not a choice anybody made.
+
+`fb_text()` falls through to the built-in whenever no provider is registered,
+and the only call to `uno_font_use()` in the whole tree is in `pc64_uui.c` -
+the pc64 shell, which the desktop replaces with `host_shell.c`. So `g_active`
+stays at its initial -1 forever, `fb_set_font()` is never reached, and the four
+TTFs this build stages into `res/` go unused except `MONO.TTF`, which the
+editor asks for by slot for document text only.
+
+Confirmed from the pixels, not just the code: character advance in the status
+bar is exactly 8px with 6px of ink, the 8x8 signature. The vestigial
+`g_uifont` in `uc_edit.c` - declared, `(void)`-ed inside `uc_ui_text()`, never
+assigned - and the `g_uipx` computed on every `uc_metrics_init()` and never
+read say a UI font was intended and never wired.
+
+Being fixed-pitch matters more than being a bitmap: proportional words at a
+rigid 8px advance is most of what reads as "not a modern application".
+
+Proved with a two-line experiment (`uno_font_set_px(13); uno_font_use(1);` in
+`boot_app()`), which transforms the window. It was reverted, not committed.
+
+**The spacing pass is part of this task, not follow-up.** `uc_ui_h()` returns 8
+today and the chrome's metrics are literals built around that - `row_h()` is
+`uc_ui_h() + 7`, `ACT_ICON` is 34, paddings are `y + 7` and `x + 10`. Moving to
+a ~16px cell without revisiting them looks worse, not better.
+
+- **Open question:** ship-and-use (`SANS.TTF`/`UBUNTU.TTF`, identical on all
+  three platforms, zero new assets) or the **system** UI font - Segoe UI, SF,
+  fontconfig's default - which is what makes an app look native rather than
+  merely modern. The latter needs `font_read()` to reach outside volume roots
+  and `EFI\UNODOS\`, plus per-platform fallbacks.
+
+### UCD-55: the activity bar icons are 1px procedural outlines
+**Status:** open · **Size:** S · **Depends:** UCD-54
+
+Drawn from `fb_hline`/`fb_frame_rect` at a one-pixel stroke on a 22px box. The
+note in `uc_view.c` explains the call - no icon font available, a bitmap sheet
+is one more asset to keep in step with the themes - and it was right while the
+text beside them was also 1-bit. After UCD-54 they are the weakest thing in the
+window, and search and SCM barely read as their subject.
+
+Either redraw on a real 16px grid at a consistent 1.5-2px weight, or ship a
+Codicons subset (MIT, which the licensing rule allows).
+
+### UCD-56: the editor's mono face is unhinted and therefore soft
+**Status:** open · **Size:** L
+
+Separate from UCD-53, which took the anti-aliasing as far as it goes. The
+remaining softness is that stb_truetype does **no hinting**: DejaVu Sans Mono
+at 14px has ~1.3px stems that always straddle two pixels, and no rasterisation
+trick invents stem alignment. VS Code is not winning on technique here, it is
+using DirectWrite with full hinting.
+
+Cheapest first:
+
+1. **Swap the face** for one built to survive unhinted rendering at small sizes
+   - JetBrains Mono (Apache-2.0) or Cascadia Mono (OFL). Replacing a file in
+   `res/`; try before anything ambitious.
+2. **Raise the default `editor.fontSize`** from 14; at 15-16 stems land nearer
+   2px and the softness stops mattering.
+3. **Light vertical autohinting** in `pc64_font.c` - snapping baselines and
+   x-height to the pixel grid. The real fix, a substantial upstream project,
+   and not worth starting before 1 and 2 are measured.
+
+**Measure on the console, not over RDP.** RDP compresses the framebuffer
+lossily; every judgement about this so far has been made through it.
+
 ### UCD-32: macOS app bundle, notarization and hardened runtime
 **Status:** partly done (UB2 builds; see `build-mac.sh`) · **Size:** M
 
