@@ -190,9 +190,31 @@ Two things learned photographing UCD-29's gutter:
 - **An async feature cannot be photographed with `--shot`.** It renders one
   frame and exits, and anything spawned from `uc_frame()` has not answered yet.
   Xvfb and a real window, or nothing.
+- **Pin the window before clicking anything**: `xdotool windowmove $W 0 0`.
+  openbox placed it 60 px lower on one run of the same script, so every click
+  landed a row or two off - which reads exactly like "the button does nothing".
+- The window is 1280x800 **plus a title bar**, so on an 800 px screen its
+  status bar is off the frame. `xdotool windowsize $W 1280 740` to see it.
 
 ## 6. Traps already paid for
 
+- **Four git commands that WRITE report success and do nothing when the path
+  is not what they expected** (UCD-30/31). `git apply --cached` from a
+  subdirectory prints "Skipped patch" and exits **0**; `git update-index
+  --index-info` and `--stdin` both exit 0 on a bad path, and `--index-info`
+  goes further and **adds a phantom entry under the wrong name**. Worse,
+  `--stdin` resolves paths against the WORKING DIRECTORY while `--index-info`
+  resolves them against the REPOSITORY ROOT - same command, opposite
+  conventions. Run every repository-wide command from the root
+  (`rev-parse --show-toplevel`), where the two coincide, and **never assemble a
+  git path from a prefix and a name**: copy the one git printed
+  (`ls-files -s --full-name .` gives the path and the mode together; assuming
+  100644 silently drops an executable bit).
+- **A child that reads until end of input needs `uc_proc_close_stdin()`.**
+  `git hash-object --stdin`, `update-index --stdin` and `commit -F -` never
+  finish while the pipe is open, and `git cat-file --batch` never exits at all
+  - it waits for the next request, so its reply is recognised by its own length
+  prefix instead.
 - **A core file takes `unocode.h`, never `<string.h>` or `<stdlib.h>`.** The
   core declares the libc it uses itself, spelling every size `unsigned long`.
   Here that IS `size_t` and both spellings compile, so the gate stays green;
