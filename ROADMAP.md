@@ -510,7 +510,7 @@ the platform can do.
 ---
 
 ### UCD-57: `uc_buf_json` never adds the quotes, so the assistant has never worked
-**Status:** claimed (agent, 2026-08-24) · **Size:** S
+**Status:** done (this branch) · **Size:** S
 
 `core/uc_http.h` says, of the appender it documents:
 

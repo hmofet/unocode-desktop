@@ -548,12 +548,88 @@ static void test_hunks(void)
     uc_diff_free_scratch();
 }
 
+/* ---- the request-body appenders (UCD-57) ---------------------------------
+ * uc_http.c reaches the network, but these four are pure string work and are
+ * what every AI request is built out of.  They had no coverage, and the one
+ * that mattered was silently wrong.
+ *
+ * The stubs below exist only to satisfy the linker - nothing in this suite
+ * opens a socket - and their signatures are copied from core/uc_net.h rather
+ * than guessed, because a stub that merely COMPILES against a wrong prototype
+ * is undefined behaviour dressed as a test. */
+#include "uc_http.h"
+#include "uc_net.h"
+
+int  uc_net_resolve(const char *host, unsigned char ip[4])
+{ (void)host; (void)ip; return -1; }
+int  uc_net_resolve_begin(const char *host, unsigned char ip[4])
+{ (void)host; (void)ip; return -1; }
+int  uc_net_resolve_poll(unsigned char ip[4])          { (void)ip; return -1; }
+void uc_net_resolve_end(void)                          { }
+int  uc_net_open_error(void)                           { return 0; }
+const char *uc_net_error(uc_conn *c)                   { (void)c; return ""; }
+uc_conn *uc_tls_open(const unsigned char ip[4], unsigned short port,
+                     const char *sni)
+{ (void)ip; (void)port; (void)sni; return 0; }
+int  uc_tls_poll(uc_conn *c)                           { (void)c; return -1; }
+int  uc_tls_send(uc_conn *c, const void *d, int n)
+{ (void)c; (void)d; (void)n; return -1; }
+int  uc_tls_recv(uc_conn *c, void *b, int cap)
+{ (void)c; (void)b; (void)cap; return -1; }
+void uc_tls_free(uc_conn *c)                           { (void)c; }
+
+static void test_buf(void)
+{
+    char b[64];
+    int p = 0;
+
+    printf("\nrequest-body appenders\n");
+
+    /* THE BUG. A bare value here is not a smaller bug than a wrong value: it
+     * is a 400 from the server for every request the product ever sends. */
+    p = 0;
+    uc_buf_raw(b, &p, sizeof b, "{\"model\":");
+    uc_buf_json(b, &p, sizeof b, "claude-sonnet-5");
+    uc_buf_raw(b, &p, sizeof b, "}");
+    checks++;
+    if (strcmp(b, "{\"model\":\"claude-sonnet-5\"}")) {
+        fails++;
+        printf("  FAIL  uc_buf_json did not quote: %s\n", b);
+    } else printf("  ok    uc_buf_json quotes the value it escapes\n");
+
+    /* An embedded quote must be escaped INSIDE the delimiters, not close them. */
+    p = 0;
+    uc_buf_json(b, &p, sizeof b, "a\"b");
+    checks++;
+    if (strcmp(b, "\"a\\\"b\"")) {
+        fails++; printf("  FAIL  embedded quote: %s\n", b);
+    } else printf("  ok    an embedded quote is escaped, not a delimiter\n");
+
+    /* NULL is the empty string, and still a STRING - a bare nothing after a
+     * colon is the same malformed body by another route. */
+    p = 0;
+    uc_buf_json(b, &p, sizeof b, 0);
+    checks++;
+    if (strcmp(b, "\"\"")) {
+        fails++; printf("  FAIL  NULL did not become an empty string: %s\n", b);
+    } else printf("  ok    NULL is an empty JSON string\n");
+
+    /* The cursor is the length, and it never runs past cap. */
+    p = 0;
+    uc_buf_json(b, &p, 4, "abcdefghij");
+    checks++;
+    if (p > 4 || b[p] != 0) {
+        fails++; printf("  FAIL  overflowed its cap: p=%d\n", p);
+    } else printf("  ok    a value larger than the buffer is truncated in bounds\n");
+}
+
 int main(void)
 {
     test_json();
     test_rx();
     test_diff();
     test_hunks();
+    test_buf();
     printf("\n%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

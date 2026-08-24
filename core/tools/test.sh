@@ -37,6 +37,7 @@ mkdir -p "$CORE/build"
 $CC -O1 -g -Wall -Wextra -Wno-unused-parameter \
     -I"$CORE" -I"$U/pc64" -I"$U/unoui" -I"$U/ps2" \
     "$CORE/uc_json.c" "$CORE/uc_rx.c" "$CORE/uc_util.c" "$CORE/uc_diff.c" \
+    "$CORE/uc_http.c" \
     "$CORE/tools/uc_test.c" \
     -o "$CORE/build/uc_test"
 "$CORE/build/uc_test"
