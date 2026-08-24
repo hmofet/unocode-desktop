@@ -509,6 +509,53 @@ the platform can do.
 
 ---
 
+### UCD-57: `uc_buf_json` never adds the quotes, so the assistant has never worked
+**Status:** claimed (agent, 2026-08-24) · **Size:** S
+
+`core/uc_http.h` says, of the appender it documents:
+
+> uc_buf_json escapes through uc_json_esc and adds the quotes, which is the
+> only correct way to put arbitrary text into a request body.
+
+It does not add the quotes. `uc_buf_json` (`core/uc_http.c`) calls
+`uc_json_esc`, which escapes the CONTENTS and returns them bare, and then
+advances the cursor. No caller adds quotes of its own - there are five, in
+`uc_ai.c` and `uc_api.c`, and every one of them writes `"role":` or
+`{"model":` and then hands the value straight to `uc_buf_json`.
+
+So every request body the assistant has ever built is malformed at its first
+string:
+
+```
+{"model":claude-sonnet-5,"max_tokens":1024,"stream":true,...}
+```
+
+Found by filming it on pc64 for the demo video: the machine reached
+`api.anthropic.com` over its own TCP and TLS, sent that, and rendered the
+reply, which was
+
+```
+HTTP 400: The request body is not valid JSON: unexpected character:
+line 1 column 10 (char 9)
+```
+
+`{"model":` is nine characters, so char 9 is the first character of the model
+name - the API is pointing straight at the missing quote.
+
+**This is not a pc64 problem.** `uc_http.c` is core, so the desktop build has
+it too: `vscode.lm` and the Assistant extension are equally unable to complete
+a request. Tier A is marked complete and its headline feature has never sent a
+valid request, which is worth more than the fix: **a green gate says the code
+compiles, and every one of these callers compiled.**
+
+The fix is the contract the header already states - open quote, escaped body,
+close quote - plus a test that would have caught it. `core/tools/test.sh` did
+not compile `uc_http.c` at all; it does now, against stubs for the `uc_net_*`
+seam, because the appenders are pure logic and deserve the same second-long
+coverage the JSONC parser gets.
+
+---
+
 # Tier 1: the editing features people reach for every hour
 
 ### UCD-11: `[UPSTREAM]` widen the filename seam
