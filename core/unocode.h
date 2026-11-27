@@ -162,35 +162,11 @@ UcJson     *uc_json_path(const UcJson *root, const char *dotted);
 int uc_json_esc(char *out, int cap, const char *s);
 
 /* ======================================================================== *
- * uc_rx.c - the regular-expression engine.
- *
- * Grammars are the reason this exists: a TextMate grammar is a tree of
- * regexes, and a syntax highlighter driven by hand-written scanners cannot be
- * EXTENDED by a file dropped on the disk, which is the whole point.  Find &
- * Replace gets regex mode for free.
- *
- * Backtracking matcher.  Supported: literals, `.`, character classes with
- * ranges and negation, the \w \W \d \D \s \S \b \B escapes, anchors, the
- * greedy and non-greedy quantifiers including {n,m}, alternation, capture and
- * non-capture groups.  NOT supported: backreferences and lookaround -
- * uc_rx_compile() reports those as errors rather than mis-matching silently.
+ * uc_rx.c - the regular-expression engine. Its API is uc_rx.h, a header of
+ * its own with no UnoCode types in it, so the engine can be compiled and used
+ * without the editor (UnoDOS carries it as a system service).
  * ======================================================================== */
-#define UC_RX_CAPS 10
-
-typedef struct UcRx UcRx;
-
-UcRx *uc_rx_compile(const char *pat, int icase, char *err, int errcap);
-void  uc_rx_free(UcRx *rx);
-/* Search s[from..len) for the leftmost match.  Returns 1 and fills
- * caps[0..2*UC_RX_CAPS) with start/end pairs (group 0 = the whole match, -1 =
- * a group that did not participate), or 0 for no match.  `bol` says whether
- * index `from` is a line start, so `^` behaves. */
-int   uc_rx_exec(UcRx *rx, const char *s, int len, int from, int bol, int *caps);
-int   uc_rx_ngroups(const UcRx *rx);
-/* 1 when the pattern contains \G, whose meaning depends on where the search
- * was told to start - so a cache of "where does this match" keyed on the
- * pattern alone is wrong for it. */
-int   uc_rx_ganchored(const UcRx *rx);
+#include "uc_rx.h"
 
 /* ======================================================================== *
  * uc_theme.c - colour themes.

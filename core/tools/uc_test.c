@@ -177,6 +177,31 @@ static void test_rx(void)
     }
     uc_rx_free(rx);
 
+    /* ---- the step budget: an undecided search is not "no match" ----------
+     * (a, then a+ nested) against a long run of a with no b is the classic
+     * catastrophic backtrack. uc_rx_exec folds the give-up into 0, which a
+     * grammar wants; uc_rx_exec_ex says UC_RX_GAVEUP, which a search tool
+     * must show rather than report "not found". */
+    rx = uc_rx_compile("(a+)+b", 0, err, sizeof err);
+    {   const char *s40 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        checks++;
+        if (!rx || uc_rx_exec_ex(rx, s40, 40, 0, 1, caps) != UC_RX_GAVEUP) {
+            fails++; printf("  FAIL  a catastrophic pattern gives up (exec_ex)\n");
+        }
+        checks++;
+        if (!rx || uc_rx_exec(rx, s40, 40, 0, 1, caps) != 0) {
+            fails++; printf("  FAIL  ...and is plain no-match through exec\n");
+        }
+        checks++;
+        if (!rx || uc_rx_exec_ex(rx, "aab", 3, 0, 1, caps) != 1 || caps[0] != 0 || caps[1] != 3) {
+            fails++; printf("  FAIL  exec_ex still matches what it can decide\n");
+        }
+        checks++;
+        if (!rx || uc_rx_exec_ex(rx, "xyz", 3, 0, 1, caps) != 0) {
+            fails++; printf("  FAIL  exec_ex no match is 0\n");
+        } }
+    uc_rx_free(rx);
+
     /* ---- lookaround (UCD-28) ---------------------------------------------
      * These four were refused outright until UCD-28. They are not a corner of
      * the syntax: lookahead appears in 49% of the patterns in Microsoft's
